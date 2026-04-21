@@ -79,7 +79,7 @@ Material:
     - _QueueOffset: 0
     m_Colors:
     - Color_36218622185947c6a5ae36366d8e21d8: {r: 0.16994473, g: 0.34993255, b: 0.6320754, a: 0.80784315}
-    - Color_93e06cd551a5449091bcde90b46765a0: {r: 0, g: 0.4112957, b: 0.5764706, a: 0.41960785}
+    - Color_93e06cd551a5449091bcde90b46765a0: {r: 0, g: 0.4112957, b: 0.5764706, a: 0.29411766}
     - Vector2_4351ac2be1d74054986ec5378db9d578: {r: 1, g: 1, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
