@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -26,20 +27,24 @@ public class ScenarioManager : MonoBehaviour
 {
     public static ScenarioManager Instance { get; private set; }
 
+    /// <summary>Phase가 바뀔 때 발생. CameraManager 등이 구독한다.</summary>
+    public static event Action<ScenarioPhase> OnPhaseChanged;
+
     public enum ScenarioPhase
     {
-        Intro = 0,              // 1. 손 인식 → 스캔
+        Intro = 0,              // 1.  손 인식 → 스캔
         Prologue = 1,           // 1.5 프로젝트 소개 UI
-        MaterialSelect = 2,     // 2. 부자재 및 문양 선택
-        Adaptation = 3,         // 3. 조작 적응
-        Pillar = 4,             // 4. 기둥 배치 및 고정
-        Floor = 5,              // 5. 바닥 생성 및 고정
-        Roof = 6,               // 6. 지붕 생성 및 고정
-        LayerBuild = 7,         // 7. 레이어 빌드 애니메이션 (자동)
-        BorrowedScenery = 8,    // 8. 차경 연출 및 공간 진입
-        SeasonTime = 9,         // 9. 사계절/낮밤 선택
-        WindView = 10,          // 10. 바람 시점 체험
-        Review = 11             // 11. 체험 종료 및 회고
+        MaterialSelect = 2,     // 2.  부자재 및 문양 선택
+        Adaptation = 3,         // 3.  조작 적응
+        Floor = 4,              // 4.  기단 생성 및 고정
+        Pillar = 5,             // 5.  기둥 배치 및 고정
+        Bracket = 6,            // 6.  보아지 끼우기 → 대들보 생성
+        Roof = 7,               // 7.  지붕 생성 및 고정
+        LayerBuild = 8,         // 8.  레이어 빌드 애니메이션 (자동)
+        BorrowedScenery = 9,    // 9.  차경 연출 및 공간 진입
+        SeasonTime = 10,        // 10. 사계절/낮밤 선택
+        WindView = 11,          // 11. 바람 시점 체험
+        Review = 12             // 12. 체험 종료 및 회고
     }
 
     [System.Serializable]
@@ -112,7 +117,7 @@ public class ScenarioManager : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        // 1~9 → Phase 0~8, 0 → Phase 9, - → Phase 10, = → Phase 11
+        // 1~9 → Phase 0~8, 0 → Phase 9, - → Phase 10, = → Phase 11, \ → Phase 12
         if (kb.digit1Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)0);
         if (kb.digit2Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)1);
         if (kb.digit3Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)2);
@@ -125,17 +130,19 @@ public class ScenarioManager : MonoBehaviour
         if (kb.digit0Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)9);
         if (kb.minusKey.wasPressedThisFrame)  GoToPhase((ScenarioPhase)10);
         if (kb.equalsKey.wasPressedThisFrame) GoToPhase((ScenarioPhase)11);
+        if (kb.backslashKey.wasPressedThisFrame) GoToPhase((ScenarioPhase)12);
         if (kb.spaceKey.wasPressedThisFrame)  AdvancePhase();
 #else
-        // 1~9 → Phase 0~8, 0 → Phase 9, - → Phase 10, = → Phase 11
+        // 1~9 → Phase 0~8, 0 → Phase 9, - → Phase 10, = → Phase 11, \ → Phase 12
         for (int i = 0; i < 9; i++)
         {
             if (Input.GetKeyDown(KeyCode.Alpha1 + i)) GoToPhase((ScenarioPhase)i);
         }
-        if (Input.GetKeyDown(KeyCode.Alpha0)) GoToPhase((ScenarioPhase)9);
-        if (Input.GetKeyDown(KeyCode.Minus))  GoToPhase((ScenarioPhase)10);
-        if (Input.GetKeyDown(KeyCode.Equals)) GoToPhase((ScenarioPhase)11);
-        if (Input.GetKeyDown(KeyCode.Space))  AdvancePhase();
+        if (Input.GetKeyDown(KeyCode.Alpha0))    GoToPhase((ScenarioPhase)9);
+        if (Input.GetKeyDown(KeyCode.Minus))     GoToPhase((ScenarioPhase)10);
+        if (Input.GetKeyDown(KeyCode.Equals))    GoToPhase((ScenarioPhase)11);
+        if (Input.GetKeyDown(KeyCode.Backslash)) GoToPhase((ScenarioPhase)12);
+        if (Input.GetKeyDown(KeyCode.Space))     AdvancePhase();
 #endif
     }
 
@@ -187,6 +194,7 @@ public class ScenarioManager : MonoBehaviour
 
         // onEnter 이벤트
         cfg.onEnter?.Invoke();
+        OnPhaseChanged?.Invoke(cfg.phase);
 
         // 자동 전환
         if (cfg.autoAdvanceAfterSeconds > 0f)
@@ -208,26 +216,101 @@ public class ScenarioManager : MonoBehaviour
     }
 
 #if UNITY_EDITOR
+    /// <summary>
+    /// 기존 phases 배열에서 index 6(Bracket) 자리를 삽입하고
+    /// 이후 항목의 phase enum 값만 +1 씩 밀어준다.
+    /// 기존 오브젝트 연결·이벤트는 보존된다.
+    /// </summary>
+    [ContextMenu("Fix Phase Notes (노트 텍스트만 정리)")]
+    void FixPhaseNotes()
+    {
+        string[] notes = {
+            "1.  인트로 - 손 인식 + 스캔 (5초)",
+            "1.5 프롤로그 - 프로젝트 소개 UI",
+            "2.  부자재/문양 선택 - Pinch",
+            "3.  조작 적응 - Pinch/Drag/Scale 연습",
+            "4.  기단 생성 및 고정 - XZ/Y 스케일 + 망치질",
+            "5.  기둥 배치 및 고정 - 망치질",
+            "6.  보아지 끼우기 → 대들보 생성 - Pinch Snap",
+            "7.  지붕 생성 및 고정 - 망치질",
+            "8.  레이어 빌드 애니메이션 (자동)",
+            "9.  차경 연출 및 공간 진입 - Push",
+            "10. 사계절/낮밤 선택",
+            "11. 바람 시점 체험 (자동)",
+            "12. 체험 종료 및 회고 (자동)"
+        };
+
+        for (int i = 0; i < phases.Length && i < notes.Length; i++)
+            phases[i].note = notes[i];
+
+        UnityEditor.EditorUtility.SetDirty(this);
+        Debug.Log("[ScenarioManager] Phase 노트 정리 완료.");
+    }
+
+    [ContextMenu("Insert Bracket Phase at index 6 (기존 데이터 보존)")]
+    void InsertBracketPhase()
+    {
+        if (phases == null || phases.Length == 0)
+        {
+            Debug.LogWarning("[ScenarioManager] phases 배열이 비어있습니다. 먼저 Initialize를 실행하세요.");
+            return;
+        }
+
+        // 이미 Bracket이 있으면 중복 삽입 방지
+        foreach (var p in phases)
+            if (p.phase == ScenarioPhase.Bracket) { Debug.LogWarning("[ScenarioManager] Bracket Phase가 이미 존재합니다."); return; }
+
+        int insertAt = 6;
+        var newPhases = new PhaseConfig[phases.Length + 1];
+
+        // index 0~5 복사 (Intro ~ Floor, 변경 없음)
+        for (int i = 0; i < insertAt; i++)
+            newPhases[i] = phases[i];
+
+        // index 6: 새 Bracket Phase
+        newPhases[insertAt] = new PhaseConfig
+        {
+            phase = ScenarioPhase.Bracket,
+            note = "6. 보아지 끼우기 → 대들보 생성 - Pinch Snap",
+            activateOnEnter = new GameObject[0],
+            deactivateOnEnter = new GameObject[0],
+            onEnter = new UnityEvent(),
+            onExit = new UnityEvent()
+        };
+
+        // index 7 이후: 기존 데이터 복사 + phase enum 값만 +1
+        for (int i = insertAt; i < phases.Length; i++)
+        {
+            newPhases[i + 1] = phases[i];
+            newPhases[i + 1].phase = (ScenarioPhase)(i + 1);
+        }
+
+        phases = newPhases;
+        UnityEditor.EditorUtility.SetDirty(this);
+        Debug.Log("[ScenarioManager] Bracket Phase 삽입 완료. 기존 연결은 보존됐습니다.");
+    }
+
     // Inspector에서 phases 배열 초기화 시 Phase enum 자동 세팅 도와주는 버튼
-    [ContextMenu("Initialize Phases (12개 자동 생성)")]
+    [ContextMenu("Initialize Phases (13개 자동 생성)")]
     void InitializePhases()
     {
-        phases = new PhaseConfig[12];
+        phases = new PhaseConfig[13];
         string[] notes = {
-            "1. 인트로 - 손 인식 + 스캔 (5초)",
+            "1.  인트로 - 손 인식 + 스캔 (5초)",
             "1.5 프롤로그 - 프로젝트 소개 UI",
-            "2. 부자재/문양 선택 - Pinch",
-            "3. 조작 적응 - Pinch/Drag/Scale 연습",
-            "4. 기둥 배치 및 고정 - 망치질",
-            "5. 바닥 생성 및 고정 - 망치질",
-            "6. 지붕 생성 및 고정 - 망치질",
-            "7. 레이어 빌드 애니메이션 (자동)",
-            "8. 차경 연출 및 공간 진입 - Push",
-            "9. 사계절/낮밤 선택",
-            "10. 바람 시점 체험 (자동)",
-            "11. 체험 종료 및 회고 (자동)"
+            "2.  부자재/문양 선택 - Pinch",
+            "3.  조작 적응 - Pinch/Drag/Scale 연습",
+            "4.  기단 생성 및 고정 - XZ/Y 스케일 + 망치질",
+            "5.  기둥 배치 및 고정 - 망치질",
+            "6.  보아지 끼우기 → 대들보 생성 - Pinch Snap",
+            "7.  지붕 생성 및 고정 - 망치질",
+            "8.  레이어 빌드 애니메이션 (자동)",
+            "9.  차경 연출 및 공간 진입 - Push",
+            "10. 사계절/낮밤 선택",
+            "11. 바람 시점 체험 (자동)",
+            "12. 체험 종료 및 회고 (자동)"
         };
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 13; i++)
         {
             phases[i] = new PhaseConfig
             {
@@ -239,8 +322,8 @@ public class ScenarioManager : MonoBehaviour
                 onExit = new UnityEvent()
             };
         }
-        // 7단계(index 7) 레이어 빌드는 애니메이션 끝나면 자동 다음
-        phases[7].autoAdvanceAfterSeconds = 4f;
+        // LayerBuild(index 8)는 애니메이션 끝나면 자동 다음
+        phases[8].autoAdvanceAfterSeconds = 4f;
 
         UnityEditor.EditorUtility.SetDirty(this);
     }

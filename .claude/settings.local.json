@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git ls-remote:*)",
+      "Bash(git clone:*)",
+      "Bash(cp -r \"C:/Users/USER/Capstone2_temp/.\" \"C:/Users/USER/Capstone2/\")",
+      "Bash(rm -rf \"C:/Users/USER/Capstone2_temp\")"
+    ]
+  }
+}

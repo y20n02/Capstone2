@@ -45,8 +45,8 @@ public class RoofController : MonoBehaviour
     public float snapScaleTolerance = 0.3f;
     [Tooltip("스냅 조건 불충족 시 망치질하면 그 자리에서 Fix 할지 여부")]
     public bool allowFixWithoutSnap = true;
-    [Tooltip("목표 근처에 왔을 때 활성화할 하이라이트 오브젝트 (선택)")]
-    public GameObject snapHighlight;
+    [Tooltip("prev_Roof에 붙어있는 GhostRenderer — 스냅 가능 시 골드 펄스")]
+    public GhostRenderer ghostRenderer;
 
     [Header("Pinch / Drag")]
     [Range(0f, 1f)] public float pinchSelectThreshold = 0.85f;
@@ -116,9 +116,9 @@ public class RoofController : MonoBehaviour
 
     private void UpdateSnapHighlight()
     {
-        if (snapHighlight == null) return;
-        bool show = _mode != Mode.Fixed && IsNearTarget();
-        if (snapHighlight.activeSelf != show) snapHighlight.SetActive(show);
+        if (ghostRenderer == null) return;
+        bool near = _mode != Mode.Fixed && IsNearTarget();
+        ghostRenderer.SetSnapping(near);
     }
 
     private void Update()
@@ -248,7 +248,7 @@ public class RoofController : MonoBehaviour
         _nextHammerAllowedTime = Time.time + hammerCooldown;
         _wasMovingDown = false;
 
-        if (snapHighlight != null) snapHighlight.SetActive(false);
+        if (ghostRenderer != null) ghostRenderer.SetSnapping(false);
 
         SetMode(Mode.Fixed);
         onFixed?.Invoke();
