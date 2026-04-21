@@ -132,9 +132,11 @@ namespace Hanok.Camera
             Debug.Log($"[CameraManager] 카메라 전환 → {target.name} (Phase: {newPhase})");
         }
 
-        /// <summary>이름으로 카메라를 직접 활성화한다. 연출 컷 등 임시 전환용.</summary>
+        /// <summary>이름으로 카메라를 직접 활성화한다. 연출 컷 등 임시 전환용.
+        /// 매핑에 등록되지 않은 VCam도 씬 전체에서 찾아 활성화한다.</summary>
         public void SwitchCameraByName(string cameraName)
         {
+            // 1) 등록된 매핑에서 먼저 검색
             foreach (var entry in stateCameraMap)
             {
                 if (entry.virtualCamera != null && entry.virtualCamera.name == cameraName)
@@ -145,6 +147,15 @@ namespace Hanok.Camera
                 if (entry.virtualCamera != null && entry.virtualCamera.name == cameraName)
                 { Activate(entry.virtualCamera); return; }
             }
+
+            // 2) 씬 전체에서 직접 검색 (Phase당 VCam이 여러 개인 경우 대응)
+            var allVCams = FindObjectsByType<CinemachineCamera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var vcam in allVCams)
+            {
+                if (vcam != null && vcam.name == cameraName)
+                { Activate(vcam); return; }
+            }
+
             Debug.LogWarning($"[CameraManager] '{cameraName}' 카메라를 찾을 수 없습니다.");
         }
 
@@ -156,10 +167,15 @@ namespace Hanok.Camera
         {
             if (target == _activeCamera) return;
 
+            // 매핑에 등록된 VCam 전부 Inactive
             foreach (var e in stateCameraMap)
                 if (e.virtualCamera != null) e.virtualCamera.Priority = InactivePriority;
             foreach (var e in phaseCameraMap)
                 if (e.virtualCamera != null) e.virtualCamera.Priority = InactivePriority;
+
+            // 매핑 바깥의 이전 활성 카메라도 Inactive로 내려야 한다
+            if (_activeCamera != null && _activeCamera != target)
+                _activeCamera.Priority = InactivePriority;
 
             target.Priority = ActivePriority;
             _activeCamera   = target;

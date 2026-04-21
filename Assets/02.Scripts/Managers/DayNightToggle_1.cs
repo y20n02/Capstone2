@@ -32,6 +32,9 @@ public class DayNightToggle : MonoBehaviour
 
     void Start()
     {
+        if (sunLight != null)
+            RenderSettings.sun = sunLight;
+
         RenderSettings.skybox = daySkybox;
         ApplyLighting(true);
     }
@@ -88,6 +91,7 @@ public class DayNightToggle : MonoBehaviour
     {
         if (sunLight != null)
         {
+            RenderSettings.sun = sunLight;
             sunLight.intensity = isDay ? dayLightIntensity : nightLightIntensity;
             sunLight.color = isDay ? dayLightColor : nightLightColor;
         }
