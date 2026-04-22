@@ -1,9 +1,11 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 using Hanok.Camera;
+using Unity.Cinemachine;
 
 /// <summary>
 /// Phase 4: 기단 생성 및 고정 (카메라 분할 버전)
@@ -202,6 +204,27 @@ public class FloorController : MonoBehaviour
     private readonly List<Vector2> _chusokBaseXZ = new List<Vector2>();
     private bool _chusokBaseXZCached;
 
+    private readonly struct FloorCameraPose
+    {
+        public readonly Vector3 LocalPosition;
+        public readonly Quaternion LocalRotation;
+
+        public FloorCameraPose(Vector3 localPosition, Quaternion localRotation)
+        {
+            LocalPosition = localPosition;
+            LocalRotation = localRotation;
+        }
+    }
+
+    private static readonly FloorCameraPose DefaultTopCameraPose =
+        new FloorCameraPose(new Vector3(1.65f, 21f, 0.2f), new Quaternion(0f, -0.7071068f, 0.7071068f, 0f));
+
+    private static readonly FloorCameraPose DefaultSideCameraPose =
+        new FloorCameraPose(new Vector3(-21.3f, 0.1f, -0.01f), new Quaternion(0f, 0.7071068f, 0f, 0.7071068f));
+
+    private static readonly FloorCameraPose DefaultChusokCameraPose =
+        new FloorCameraPose(new Vector3(1.9f, 7.8f, -25.1f), new Quaternion(0.109371714f, 0f, 0f, 0.9940009f));
+
     // ─────────────────────────────────────────────────
     // Unity Lifecycle
     // ─────────────────────────────────────────────────
@@ -213,6 +236,7 @@ public class FloorController : MonoBehaviour
         if (cameraManager == null)
             cameraManager = FindAnyObjectByType<CameraManager>();
 
+        NormalizeChusokReferences();
         CacheChusokBaseXZ();
         CacheHighlightOriginal();
     }
@@ -233,6 +257,7 @@ public class FloorController : MonoBehaviour
         if (floorAnchor != null)
             _xzRatio = floorAnchor.localScale.x / Mathf.Max(floorAnchor.localScale.z, 0.001f);
 
+        NormalizeChusokReferences();
         ResetChusokVisuals();
         SwitchCamera(heightCameraName);
         RefreshGuides();
@@ -431,6 +456,7 @@ public class FloorController : MonoBehaviour
 
         SetHighlight(false);
         UpdateTooSmall(false);
+        CacheChusokBaseXZ(forceRefresh: true);
         ResetChusokVisuals(forceHide: true);
         StartCoroutine(PlaceChusok());
     }
@@ -524,9 +550,50 @@ public class FloorController : MonoBehaviour
         return list;
     }
 
-    private void CacheChusokBaseXZ()
+    private void NormalizeChusokReferences()
     {
-        if (_chusokBaseXZCached && _chusokBaseXZ.Count == (chusokList?.Length ?? 0)) return;
+        if (chusokList == null || chusokList.Length == 0) return;
+
+        bool changed = false;
+        for (int i = 0; i < chusokList.Length; i++)
+        {
+            Transform resolved = ResolveChusokRoot(chusokList[i]);
+            if (resolved != null && resolved != chusokList[i])
+            {
+                chusokList[i] = resolved;
+                changed = true;
+            }
+        }
+
+        if (changed)
+            _chusokBaseXZCached = false;
+    }
+
+    private Transform ResolveChusokRoot(Transform chusok)
+    {
+        if (chusok == null) return null;
+
+        Transform namedCandidate = null;
+        Transform current = chusok;
+        while (current != null)
+        {
+            if (current.name.StartsWith("초석", StringComparison.Ordinal))
+                namedCandidate = current;
+
+            if (current.parent != null && string.Equals(current.parent.name, "주춧돌", StringComparison.Ordinal))
+                return current;
+
+            current = current.parent;
+        }
+
+        return namedCandidate != null ? namedCandidate : chusok;
+    }
+
+    private void CacheChusokBaseXZ(bool forceRefresh = false)
+    {
+        NormalizeChusokReferences();
+
+        if (!forceRefresh && _chusokBaseXZCached && _chusokBaseXZ.Count == (chusokList?.Length ?? 0)) return;
 
         _chusokBaseXZ.Clear();
         if (chusokList == null || chusokList.Length == 0)
@@ -552,6 +619,13 @@ public class FloorController : MonoBehaviour
 
     private Vector3 ResolveChusokTargetPosition(Transform chusok, Vector3 targetPosition)
     {
+        if (chusok != null)
+        {
+            // Always drop straight down from the chusok's current spot in the scene.
+            targetPosition.x = chusok.position.x;
+            targetPosition.z = chusok.position.z;
+        }
+
         targetPosition.y = GetFloorTopY() + GetChusokBottomOffset(chusok) + chusokSurfaceOffset;
         return targetPosition;
     }
@@ -1006,6 +1080,8 @@ public class FloorController : MonoBehaviour
         if (cameraManager == null)
             cameraManager = FindAnyObjectByType<CameraManager>();
 
+        RestoreFloorCameraPose(vcamName);
+
         if (cameraManager != null)
             cameraManager.SwitchCameraByName(vcamName);
         else if (logTransitions)
@@ -1015,6 +1091,70 @@ public class FloorController : MonoBehaviour
     // ─────────────────────────────────────────────────
     // Leap-로컬 공간 변환 (손이 Main Camera 자식일 때도 정확)
     // ─────────────────────────────────────────────────
+
+    private void RestoreFloorCameraPose(string cameraName)
+    {
+        if (!TryGetDefaultFloorCameraPose(cameraName, out FloorCameraPose pose)) return;
+        if (!TryFindFloorCamera(cameraName, out CinemachineCamera vcam)) return;
+
+        Transform camTransform = vcam.transform;
+        camTransform.localPosition = pose.LocalPosition;
+        camTransform.localRotation = pose.LocalRotation;
+    }
+
+    private bool TryGetDefaultFloorCameraPose(string cameraName, out FloorCameraPose pose)
+    {
+        switch (NormalizeCameraName(cameraName))
+        {
+            case "Cam_Floor_Top":
+                pose = DefaultTopCameraPose;
+                return true;
+            case "Cam_Floor_Side":
+                pose = DefaultSideCameraPose;
+                return true;
+            case "Cam_Floor_Chusok":
+                pose = DefaultChusokCameraPose;
+                return true;
+            default:
+                pose = default;
+                return false;
+        }
+    }
+
+    private bool TryFindFloorCamera(string cameraName, out CinemachineCamera camera)
+    {
+        camera = null;
+        if (string.IsNullOrWhiteSpace(cameraName)) return false;
+
+        string normalizedTarget = NormalizeCameraName(cameraName);
+        CinemachineCamera[] allVCams = FindObjectsByType<CinemachineCamera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
+        for (int i = 0; i < allVCams.Length; i++)
+        {
+            CinemachineCamera candidate = allVCams[i];
+            if (candidate == null) continue;
+
+            if (string.Equals(NormalizeCameraName(candidate.name), normalizedTarget, StringComparison.Ordinal))
+            {
+                camera = candidate;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string NormalizeCameraName(string cameraName)
+    {
+        if (string.IsNullOrWhiteSpace(cameraName)) return string.Empty;
+
+        cameraName = cameraName.Trim();
+        int duplicateSuffixIndex = cameraName.IndexOf(" (", StringComparison.Ordinal);
+        if (duplicateSuffixIndex >= 0 && cameraName.EndsWith(")", StringComparison.Ordinal))
+            cameraName = cameraName.Substring(0, duplicateSuffixIndex);
+
+        return cameraName.Trim();
+    }
 
     private Vector3 LocalDir(Vector3 worldDir)
         => leapProvider != null ? leapProvider.transform.InverseTransformDirection(worldDir) : worldDir;

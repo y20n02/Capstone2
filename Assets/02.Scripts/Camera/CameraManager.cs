@@ -136,15 +136,17 @@ namespace Hanok.Camera
         /// 매핑에 등록되지 않은 VCam도 씬 전체에서 찾아 활성화한다.</summary>
         public void SwitchCameraByName(string cameraName)
         {
+            string normalizedTarget = NormalizeCameraName(cameraName);
+
             // 1) 등록된 매핑에서 먼저 검색
             foreach (var entry in stateCameraMap)
             {
-                if (entry.virtualCamera != null && entry.virtualCamera.name == cameraName)
+                if (entry.virtualCamera != null && NormalizeCameraName(entry.virtualCamera.name) == normalizedTarget)
                 { Activate(entry.virtualCamera); return; }
             }
             foreach (var entry in phaseCameraMap)
             {
-                if (entry.virtualCamera != null && entry.virtualCamera.name == cameraName)
+                if (entry.virtualCamera != null && NormalizeCameraName(entry.virtualCamera.name) == normalizedTarget)
                 { Activate(entry.virtualCamera); return; }
             }
 
@@ -152,7 +154,7 @@ namespace Hanok.Camera
             var allVCams = FindObjectsByType<CinemachineCamera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             foreach (var vcam in allVCams)
             {
-                if (vcam != null && vcam.name == cameraName)
+                if (vcam != null && NormalizeCameraName(vcam.name) == normalizedTarget)
                 { Activate(vcam); return; }
             }
 
@@ -162,6 +164,19 @@ namespace Hanok.Camera
         // ──────────────────────────────────────────────
         // Private
         // ──────────────────────────────────────────────
+
+        private static string NormalizeCameraName(string cameraName)
+        {
+            if (string.IsNullOrWhiteSpace(cameraName))
+                return string.Empty;
+
+            cameraName = cameraName.Trim();
+            int duplicateSuffixIndex = cameraName.IndexOf(" (", StringComparison.Ordinal);
+            if (duplicateSuffixIndex >= 0 && cameraName.EndsWith(")", StringComparison.Ordinal))
+                cameraName = cameraName.Substring(0, duplicateSuffixIndex);
+
+            return cameraName.Trim();
+        }
 
         private void Activate(CinemachineCamera target)
         {
