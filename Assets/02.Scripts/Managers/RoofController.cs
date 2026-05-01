@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Events;
 using Leap;
+using Hanok.Interaction;
 
 /// <summary>
 /// Phase 6: 지붕 생성 및 고정 (A안 — 소환/고스트/스냅)
@@ -24,6 +25,8 @@ public class RoofController : MonoBehaviour
 
     [Header("Leap")]
     [SerializeField] private LeapProvider leapProvider;
+    [Tooltip("손 떨림 보간 (One Euro Filter). 비우면 자동 탐색/생성됨.")]
+    public HandSmoother handSmoother;
 
     [Header("조작 대상")]
     public Transform roofObject;
@@ -86,6 +89,7 @@ public class RoofController : MonoBehaviour
     {
         if (leapProvider == null) leapProvider = FindAnyObjectByType<LeapProvider>();
         if (leapProvider == null) Debug.LogError("[RoofController] LeapProvider가 씬에 없습니다.");
+        if (handSmoother == null) handSmoother = HandSmoother.GetOrCreate();
     }
 
     private void OnEnable()
@@ -127,12 +131,16 @@ public class RoofController : MonoBehaviour
         if (leapProvider == null || roofObject == null) return;
 
         Frame frame = leapProvider.CurrentFrame;
-        Hand left = null, right = null;
+        Hand rawLeft = null, rawRight = null;
         foreach (var h in frame.Hands)
         {
-            if (h.IsLeft) left = h;
-            else right = h;
+            if (h.IsLeft) rawLeft = h;
+            else rawRight = h;
         }
+
+        // raw → 필터링된 SmoothedHand. handSmoother 없으면 raw 그대로 패스스루.
+        SmoothedHand left  = handSmoother != null ? handSmoother.Smooth(rawLeft)  : RawPassthrough(rawLeft);
+        SmoothedHand right = handSmoother != null ? handSmoother.Smooth(rawRight) : RawPassthrough(rawRight);
 
         if (DetectHammerStrike(left) || DetectHammerStrike(right))
         {
@@ -142,19 +150,37 @@ public class RoofController : MonoBehaviour
 
         UpdateSnapHighlight();
 
-        if (left != null && right != null)
+        if (left.IsValid && right.IsValid)
         {
             HandleTwoHands(left, right);
         }
         else
         {
-            Hand one = left ?? right;
-            if (one != null) HandleOneHand(one);
+            SmoothedHand one = left.IsValid ? left : right;
+            if (one.IsValid) HandleOneHand(one);
             else SetMode(Mode.Idle);
         }
     }
 
-    private void HandleOneHand(Hand hand)
+    /// <summary>HandSmoother가 없을 때 raw 데이터를 SmoothedHand 모양으로 그대로 감싼다.</summary>
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid          = true;
+        result.IsLeft           = hand.IsLeft;
+        result.Confidence       = hand.Confidence;
+        result.PalmPosition     = hand.PalmPosition;
+        result.PalmNormal       = hand.PalmNormal;
+        result.PalmVelocity     = hand.PalmVelocity;
+        result.PinchStrength    = hand.PinchStrength;
+        result.GrabStrength     = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
+    }
+
+    private void HandleOneHand(SmoothedHand hand)
     {
         Vector3 pinchPos = GetPinchPosition(hand);
         float pinch = hand.PinchStrength;
@@ -182,14 +208,12 @@ public class RoofController : MonoBehaviour
         return Vector3.Distance(closest, pos) <= pinchSelectRadius;
     }
 
-    private static Vector3 GetPinchPosition(Hand hand)
+    private static Vector3 GetPinchPosition(SmoothedHand hand)
     {
-        Vector3 thumbTip = hand.Thumb.TipPosition;
-        Vector3 indexTip = hand.Index.TipPosition;
-        return (thumbTip + indexTip) * 0.5f;
+        return (hand.ThumbTipPosition + hand.IndexTipPosition) * 0.5f;
     }
 
-    private void HandleTwoHands(Hand left, Hand right)
+    private void HandleTwoHands(SmoothedHand left, SmoothedHand right)
     {
         bool leftFist = left.GrabStrength >= fistThreshold;
         bool rightFist = right.GrabStrength >= fistThreshold;
@@ -213,9 +237,9 @@ public class RoofController : MonoBehaviour
         }
     }
 
-    private bool DetectHammerStrike(Hand hand)
+    private bool DetectHammerStrike(SmoothedHand hand)
     {
-        if (hand == null) return false;
+        if (!hand.IsValid) return false;
         if (Time.time < _nextHammerAllowedTime) return false;
 
         bool palmDown = hand.PalmNormal.y < hammerPalmDownThreshold;

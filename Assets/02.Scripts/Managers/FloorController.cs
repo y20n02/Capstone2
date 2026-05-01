@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 using Hanok.Camera;
+using Hanok.Interaction;
 using Unity.Cinemachine;
 
 /// <summary>
@@ -38,6 +39,8 @@ public class FloorController : MonoBehaviour
 
     [Header("Leap")]
     [SerializeField] private LeapProvider leapProvider;
+    [Tooltip("손 떨림 보간 (One Euro Filter). 비우면 자동 탐색되며, 없으면 raw 데이터 사용.")]
+    public HandSmoother handSmoother;
 
     [Header("기단")]
     [Tooltip("기단_Anchor Transform — 실제 이동/스케일 대상")]
@@ -145,8 +148,16 @@ public class FloorController : MonoBehaviour
     public float hammerCooldown = 1.0f;
 
     [Header("경고 비주얼")]
-    [Tooltip("스케일 경고 시 켜질 오브젝트 (빨간 테두리 등)")]
+    [Tooltip("스케일 경고 시 켜질 오브젝트 (Warning_Outline 등). Fix 거부 상태에서 색이 빨갛게 깜빡임.")]
     public GameObject warningObject;
+    [Tooltip("warningObject 안에서 색을 변경할 Renderer (비우면 자식의 첫 Renderer 자동 사용)")]
+    public Renderer warningOutlineRenderer;
+    [Tooltip("Fix 거부 상태에서 깜빡일 밝은 빨강")]
+    public Color warningBlinkBright = new Color(1f, 0.15f, 0.15f, 1f);
+    [Tooltip("Fix 거부 상태에서 깜빡일 어두운 빨강")]
+    public Color warningBlinkDim    = new Color(0.45f, 0f, 0f, 1f);
+    [Tooltip("깜빡임 속도 (Hz). 4 ≈ 1초에 4번")]
+    public float warningBlinkSpeed = 4f;
     [Range(0f, 0.5f)] public float warningBuffer = 0.2f;
 
     [Header("가이드 UI")]
@@ -204,6 +215,11 @@ public class FloorController : MonoBehaviour
     private readonly List<Vector2> _chusokBaseXZ = new List<Vector2>();
     private bool _chusokBaseXZCached;
 
+    // 경고 테두리 머티리얼 캐시
+    private Material[] _warningMats;
+    private string[]   _warningColorProps;
+    private bool _warningCached;
+
     private readonly struct FloorCameraPose
     {
         public readonly Vector3 LocalPosition;
@@ -235,6 +251,8 @@ public class FloorController : MonoBehaviour
             leapProvider = FindAnyObjectByType<LeapProvider>();
         if (cameraManager == null)
             cameraManager = FindAnyObjectByType<CameraManager>();
+        if (handSmoother == null)
+            handSmoother = HandSmoother.GetOrCreate();
 
         NormalizeChusokReferences();
         CacheChusokBaseXZ();
@@ -270,12 +288,16 @@ public class FloorController : MonoBehaviour
         if (CurrentStep == Step.Done || CurrentStep == Step.ChusokPlacement) return;
 
         Frame frame = leapProvider.CurrentFrame;
-        Hand left = null, right = null;
+        Hand rawLeft = null, rawRight = null;
         foreach (var h in frame.Hands)
         {
-            if (h.IsLeft) left = h;
-            else right = h;
+            if (h.IsLeft) rawLeft = h;
+            else rawRight = h;
         }
+
+        // raw Hand → SmoothedHand (One Euro Filter). HandSmoother 없으면 raw 그대로 패스스루.
+        SmoothedHand left  = handSmoother != null ? handSmoother.Smooth(rawLeft)  : RawPassthrough(rawLeft);
+        SmoothedHand right = handSmoother != null ? handSmoother.Smooth(rawRight) : RawPassthrough(rawRight);
 
         switch (CurrentStep)
         {
@@ -297,13 +319,31 @@ public class FloorController : MonoBehaviour
         UpdateWarning();
     }
 
+    /// <summary>HandSmoother가 없을 때 raw 데이터를 그대로 SmoothedHand 모양으로 감싼다.</summary>
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid          = true;
+        result.IsLeft           = hand.IsLeft;
+        result.Confidence       = hand.Confidence;
+        result.PalmPosition     = hand.PalmPosition;
+        result.PalmNormal       = hand.PalmNormal;
+        result.PalmVelocity     = hand.PalmVelocity;
+        result.PinchStrength    = hand.PinchStrength;
+        result.GrabStrength     = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
+    }
+
     // ─────────────────────────────────────────────────
     // Step 1: Height (Y 스케일)
     // ─────────────────────────────────────────────────
 
-    private void TickHeightSizing(Hand left, Hand right)
+    private void TickHeightSizing(SmoothedHand left, SmoothedHand right)
     {
-        if (left == null || right == null)
+        if (!left.IsValid || !right.IsValid)
         {
             _inYGesture = false;
             _yGestureType = YGestureType.None;
@@ -380,9 +420,9 @@ public class FloorController : MonoBehaviour
     // Step 2: Width (XZ 스케일)
     // ─────────────────────────────────────────────────
 
-    private void TickWidthSizing(Hand left, Hand right)
+    private void TickWidthSizing(SmoothedHand left, SmoothedHand right)
     {
-        if (left == null || right == null)
+        if (!left.IsValid || !right.IsValid)
         {
             _inXZGesture = false;
             _xzGestureType = XZGestureType.None;
@@ -752,27 +792,26 @@ public class FloorController : MonoBehaviour
     // 망치 감지 (공통)
     // ─────────────────────────────────────────────────
 
-    private void TickHammer(Hand left, Hand right, System.Action onHammerFixed)
+    private void TickHammer(SmoothedHand left, SmoothedHand right, System.Action onHammerFixed)
     {
         // 양손 다 보이면 망치 카운트 리셋 (크기 조절 중)
-        bool leftVis = left != null;
-        bool rightVis = right != null;
-        if (leftVis && rightVis)
+        if (left.IsValid && right.IsValid)
         {
             _hammerHitTimes.Clear();
             _wasHammerDown = false;
             return;
         }
 
-        Hand hand = left ?? right;
-        if (hand == null) return;
+        // 한 손만 보이는 경우만 망치 후보
+        SmoothedHand hand = left.IsValid ? left : right;
+        if (!hand.IsValid) return;
 
         if (DetectHammer(hand)) onHammerFixed?.Invoke();
     }
 
-    private bool DetectHammer(Hand hand)
+    private bool DetectHammer(SmoothedHand hand)
     {
-        if (hand == null || Time.time < _nextHammerTime) return false;
+        if (!hand.IsValid || Time.time < _nextHammerTime) return false;
 
         if (hand.GrabStrength < fistThreshold)
         {
@@ -780,7 +819,7 @@ public class FloorController : MonoBehaviour
             return false;
         }
 
-        // Leap-로컬 공간의 아래 방향 속도
+        // Leap-로컬 공간의 아래 방향 속도 (필터링된 위치 기반)
         Vector3 velLocal = LocalDir(hand.PalmVelocity);
         bool striking = velLocal.y < -hammerVelocity;
         bool edgeTrigger = striking && !_wasHammerDown;
@@ -969,12 +1008,6 @@ public class FloorController : MonoBehaviour
             return;
         }
 
-        if (_isTooSmallOn)
-        {
-            warningObject.SetActive(false);
-            return;
-        }
-
         Vector3 s = floorAnchor.localScale;
 
         bool warnBig = s.x / maxScale.x >= warningRatio
@@ -985,7 +1018,66 @@ public class FloorController : MonoBehaviour
                       || s.y <= minScale.y * (1f + warningBuffer)
                       || s.z <= minScale.z * (1f + warningBuffer);
 
-        warningObject.SetActive(warnBig || warnSmall);
+        // _isTooSmallOn = Fix 거부 임계값 미만 (XZ < minFixableXZScale 등)
+        bool show = _isTooSmallOn || warnBig || warnSmall;
+        warningObject.SetActive(show);
+
+        if (show) ApplyWarningBlink();
+    }
+
+    /// <summary>warningObject의 Renderer 머티리얼 색을 빨간색으로 깜빡이게 한다.</summary>
+    private void ApplyWarningBlink()
+    {
+        CacheWarningMaterials();
+        if (_warningMats == null || _warningMats.Length == 0) return;
+
+        // sin wave를 [0,1]로 정규화 → 어두운 빨강 ↔ 밝은 빨강 보간
+        float t = Mathf.Sin(Time.time * warningBlinkSpeed * Mathf.PI * 2f) * 0.5f + 0.5f;
+        Color c = Color.Lerp(warningBlinkDim, warningBlinkBright, t);
+
+        for (int i = 0; i < _warningMats.Length; i++)
+        {
+            Material m = _warningMats[i];
+            string prop = _warningColorProps[i];
+            if (m == null || prop == null) continue;
+            m.SetColor(prop, c);
+        }
+    }
+
+    /// <summary>warningObject의 모든 Renderer 머티리얼을 instance로 복제·캐시.</summary>
+    private void CacheWarningMaterials()
+    {
+        if (_warningCached) return;
+        _warningCached = true;
+
+        Renderer[] rends;
+        if (warningOutlineRenderer != null)
+            rends = new[] { warningOutlineRenderer };
+        else if (warningObject != null)
+            rends = warningObject.GetComponentsInChildren<Renderer>(true);
+        else
+            return;
+
+        var matList  = new List<Material>();
+        var propList = new List<string>();
+
+        foreach (var r in rends)
+        {
+            if (r == null) continue;
+            Material[] mats = r.materials;   // instances (deep copies — 원본 보존)
+            foreach (var m in mats)
+            {
+                if (m == null) continue;
+                string prop = null;
+                if (m.HasProperty("_BaseColor")) prop = "_BaseColor";
+                else if (m.HasProperty("_Color")) prop = "_Color";
+                matList.Add(m);
+                propList.Add(prop);
+            }
+        }
+
+        _warningMats       = matList.ToArray();
+        _warningColorProps = propList.ToArray();
     }
 
     private Renderer FindAutoHighlightRenderer()
