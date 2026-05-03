@@ -1,32 +1,35 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 
 /// <summary>
-/// Phase 1 (?명듃濡? ?꾩슜 ?몃━嫄?
-/// Leap Motion???먯씠 媛먯??섎㈃ N珥?移댁슫?? 醫낅즺 ??ScenarioManager.AdvancePhase() ?몄텧.
+/// Phase 1 (인트로) 전용 트리거.
+/// Leap Motion에 손이 감지되면 N초 카운트, 종료 시 ScenarioManager.AdvancePhase() 호출.
 ///
-/// ?ъ슜踰?
-///   1. Phase 1??activateOnEnter ?ㅻ툕?앺듃(?? ?명듃濡?媛?대뱶 猷⑦듃)??遺숈씠湲?
-///   2. scanDuration ???먰븯???쒓컙 ?낅젰 (湲곕낯 5珥?
-///   3. onScanStart / onScanComplete ???ㅼ틪 ?댄럺??on/off ?곌껐 媛??
+/// 사용법:
+///   1. Phase 1의 activateOnEnter 오브젝트(예: 인트로 가이드 루트)에 붙이기
+///   2. scanDuration 에 원하는 시간 입력 (기본 5초)
+///   3. onScanStart / onScanComplete 에 스캔 이펙트 on/off 연결 가능
 /// </summary>
 public class IntroHandDetectTrigger : MonoBehaviour
 {
-    [Header("?ㅼ틪 ?쒓컙 (珥?")]
+    [Header("스캔 시간 (초)")]
     public float scanDuration = 5f;
 
-    [Tooltip("?먯씠 以묎컙???щ씪吏硫???대㉧ 由ъ뀑")]
+    [Tooltip("손이 중간에 사라지면 타이머 리셋")]
     public bool resetOnHandLost = true;
 
-    [Header("Inspector")]
-    [Tooltip("?먯씠 泥섏쓬 媛먯??섏뼱 ?ㅼ틪???쒖옉????1???몄텧 (?ㅼ틪 ?댄럺??ON)")]
+    [Tooltip("완료 시 자동으로 AdvancePhase 호출 (false면 외부 스크립트가 처리)")]
+    public bool autoAdvancePhase = false;
+
+    [Header("이벤트")]
+    [Tooltip("손이 처음 감지되어 스캔이 시작될 때 1회 호출 (스캔 이펙트 ON)")]
     public UnityEvent onScanStart;
 
-    [Tooltip("?ㅼ틪??由ъ뀑?????몄텧 (???볦낀???????댄럺??OFF)")]
+    [Tooltip("스캔이 리셋될 때 호출 (손 놓쳤을 때 — 이펙트 OFF)")]
     public UnityEvent onScanReset;
 
-    [Tooltip("?ㅼ틪 ?꾨즺 ???몄텧 (蹂댄넻 鍮꾩썙?щ룄 ????AdvancePhase???먮룞 ?몄텧)")]
+    [Tooltip("스캔 완료 시 호출 (보통 비워둬도 됨 — AdvancePhase는 자동 호출)")]
     public UnityEvent onScanComplete;
 
     private LeapProvider leapProvider;
@@ -36,7 +39,7 @@ public class IntroHandDetectTrigger : MonoBehaviour
 
     void OnEnable()
     {
-        // Phase ?ъ쭊???鍮?由ъ뀑
+        // Phase 재진입 대비 리셋
         elapsed = 0f;
         scanning = false;
         completed = false;
@@ -46,7 +49,7 @@ public class IntroHandDetectTrigger : MonoBehaviour
     {
         leapProvider = FindObjectOfType<LeapProvider>();
         if (leapProvider == null)
-            Debug.LogWarning("[IntroHandDetectTrigger] LeapProvider瑜?李얠? 紐삵뻽?듬땲??");
+            Debug.LogWarning("[IntroHandDetectTrigger] LeapProvider를 찾지 못했습니다.");
     }
 
     void Update()
@@ -72,10 +75,13 @@ public class IntroHandDetectTrigger : MonoBehaviour
                 completed = true;
                 onScanComplete?.Invoke();
 
-                if (ScenarioManager.Instance != null)
-                    ScenarioManager.Instance.AdvancePhase();
-                else
-                    Debug.LogWarning("[IntroHandDetectTrigger] ScenarioManager.Instance ?놁쓬");
+                if (autoAdvancePhase)
+                {
+                    if (ScenarioManager.Instance != null)
+                        ScenarioManager.Instance.AdvancePhase();
+                    else
+                        Debug.LogWarning("[IntroHandDetectTrigger] ScenarioManager.Instance 없음");
+                }
             }
         }
         else
@@ -89,7 +95,7 @@ public class IntroHandDetectTrigger : MonoBehaviour
         }
     }
 
-    // 吏꾪뻾 ?곹솴 (0~1) ???꾨줈洹몃젅??諛?UI ?깆뿉??李몄“ 媛??
+    // 진행 상황 (0~1) — 프로그레스 바 UI 등에서 참조 가능
     public float Progress => Mathf.Clamp01(elapsed / scanDuration);
     public bool IsScanning => scanning;
 }
