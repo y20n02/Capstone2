@@ -1,52 +1,52 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 using Leap;
 
 /// <summary>
-/// 화면 하단에 현재 수행해야 할 제스처 가이드를 표시합니다.
-/// Canvas (Screen Space - Overlay) 하위에 배치하세요.
+/// ?붾㈃ ?섎떒???꾩옱 ?섑뻾?댁빞 ???쒖뒪泥?媛?대뱶瑜??쒖떆?⑸땲??
+/// Canvas (Screen Space - Overlay) ?섏쐞??諛곗튂?섏꽭??
 /// </summary>
 public class GestureGuideUI : MonoBehaviour
 {
-    [Header("UI 요소 연결")]
-    [Tooltip("제스처 이름 텍스트 (예: '망치질')")]
+    [Header("UI ?붿냼 ?곌껐")]
+    [Tooltip("?쒖뒪泥??대쫫 ?띿뒪??(?? '留앹튂吏?)")]
     public Text gestureTitleText;
 
-    [Tooltip("상세 설명 텍스트")]
+    [Tooltip("Inspector field.")]
     public Text gestureDescText;
 
-    [Tooltip("진행 상태 텍스트 (예: '1 / 3 완료')")]
+    [Tooltip("吏꾪뻾 ?곹깭 ?띿뒪??(?? '1 / 3 ?꾨즺')")]
     public Text progressText;
 
-    [Tooltip("가이드 패널 전체 (숨기고 싶을 때 사용)")]
+    [Tooltip("媛?대뱶 ?⑤꼸 ?꾩껜 (?④린怨??띠쓣 ???ъ슜)")]
     public GameObject guidePanel;
 
     [Header("Leap Motion")]
     public LeapServiceProvider leapProvider;
 
-    [Header("손 미감지 시 안내")]
-    [Tooltip("손이 인식되지 않을 때 표시할 텍스트")]
+    [Header("??誘멸컧吏 ???덈궡")]
+    [Tooltip("Inspector field.")]
     public Text handStatusText;
 
-    // ── 가이드 단계 정의 ──────────────────────────────────────────
+    // ?? 媛?대뱶 ?④퀎 ?뺤쓽 ??????????????????????????????????????????
     private static readonly string[] Titles = new[]
     {
-        "손을 화면 앞으로 가져오세요",
-        "기둥 위에 손을 올려주세요",
-        "위에서 아래로 빠르게 내려치세요 (망치질)"
+        "?먯쓣 ?붾㈃ ?욎쑝濡?媛?몄삤?몄슂",
+        "Place the cap on top of the pillar.",
+        "?꾩뿉???꾨옒濡?鍮좊Ⅴ寃??대젮移섏꽭??(留앹튂吏?"
     };
 
     private static readonly string[] Descriptions = new[]
     {
-        "Leap Motion이 손을 인식하면 자동으로 다음 단계로 넘어갑니다.",
-        "노란 원이 표시된 기둥 위 약 20cm 위치에 손을 위치시키세요.",
-        "손바닥을 아래로 향하게 하고, 빠르게 내리치면\n기둥머리(한옥결합부)가 스냅됩니다."
+        "Leap Motion???먯쓣 ?몄떇?섎㈃ ?먮룞?쇰줈 ?ㅼ쓬 ?④퀎濡??섏뼱媛묐땲??",
+        "?몃? ?먯씠 ?쒖떆??湲곕뫁 ????20cm ?꾩튂???먯쓣 ?꾩튂?쒗궎?몄슂.",
+        "?먮컮?μ쓣 ?꾨옒濡??ν븯寃??섍퀬, 鍮좊Ⅴ寃??대━移섎㈃\n湲곕뫁癒몃━(?쒖삦寃고빀遺)媛 ?ㅻ깄?⑸땲??"
     };
-    // ──────────────────────────────────────────────────────────────
+    // ??????????????????????????????????????????????????????????????
 
     private int _currentStep = 0;
     private int _completedPillars = 0;
-    private int _totalPillars = 1; // 기둥 개수에 맞게 외부에서 설정 가능
+    private int _totalPillars = 1; // 湲곕뫁 媛쒖닔??留욊쾶 ?몃??먯꽌 ?ㅼ젙 媛??
 
     void Awake()
     {
@@ -72,17 +72,17 @@ public class GestureGuideUI : MonoBehaviour
         bool handsVisible = frame != null && frame.Hands.Count > 0;
 
         handStatusText.text = handsVisible
-            ? $"✋ 손 인식 중 ({frame.Hands.Count}개)"
-            : "⚠ 손이 인식되지 않습니다";
+            ? $"?????몄떇 以?({frame.Hands.Count}媛?"
+            : "???먯씠 ?몄떇?섏? ?딆뒿?덈떎";
 
         handStatusText.color = handsVisible ? Color.green : Color.yellow;
 
-        // 손이 인식되면 Step 0 → Step 1 자동 진행
+        // ?먯씠 ?몄떇?섎㈃ Step 0 ??Step 1 ?먮룞 吏꾪뻾
         if (_currentStep == 0 && handsVisible)
             ShowStep(1);
     }
 
-    /// <summary>망치질 성공 시 PillarCapPlacer에서 호출</summary>
+    /// <summary>留앹튂吏??깃났 ??PillarCapPlacer?먯꽌 ?몄텧</summary>
     public void OnPillarCapPlaced()
     {
         _completedPillars++;
@@ -105,7 +105,7 @@ public class GestureGuideUI : MonoBehaviour
         UpdateProgress();
     }
 
-    /// <summary>다음 단계로 이동 (버튼 등에서 호출 가능)</summary>
+    /// <summary>?ㅼ쓬 ?④퀎濡??대룞 (踰꾪듉 ?깆뿉???몄텧 媛??</summary>
     public void NextStep()
     {
         ShowStep(_currentStep + 1);
@@ -120,14 +120,14 @@ public class GestureGuideUI : MonoBehaviour
     private void UpdateProgress()
     {
         if (progressText == null) return;
-        progressText.text = $"기둥 고정: {_completedPillars} / {_totalPillars}";
+        progressText.text = $"湲곕뫁 怨좎젙: {_completedPillars} / {_totalPillars}";
     }
 
     private void ShowCompletionMessage()
     {
-        if (gestureTitleText != null) gestureTitleText.text = "완성!";
+        if (gestureTitleText != null) gestureTitleText.text = "?꾩꽦!";
         if (gestureDescText != null)
-            gestureDescText.text = "모든 기둥에 기둥머리가 고정되었습니다.\n건축 시뮬레이션을 감상하세요.";
+            gestureDescText.text = "紐⑤뱺 湲곕뫁??湲곕뫁癒몃━媛 怨좎젙?섏뿀?듬땲??\n嫄댁텞 ?쒕??덉씠?섏쓣 媛먯긽?섏꽭??";
     }
 
     public void ToggleGuidePanel()

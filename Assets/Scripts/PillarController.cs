@@ -1,29 +1,29 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
-/// 기둥 프리팹 루트에 부착.
-/// 상태 관리, FeedbackManager 연동, 스케일 캐스케이드를 담당합니다.
+/// 湲곕뫁 ?꾨━??猷⑦듃??遺李?
+/// ?곹깭 愿由? FeedbackManager ?곕룞, ?ㅼ???罹먯뒪耳?대뱶瑜??대떦?⑸땲??
 ///
-/// [씬 계층 구조]
-/// 원기둥 (PillarController)       ← 이 스크립트
-///   └── 기둥머리 (PillarCapPlacer) ← 자식으로 배치하면 스케일 자동 cascade
+/// [??怨꾩링 援ъ“]
+/// ?먭린??(PillarController)       ?????ㅽ겕由쏀듃
+///   ?붴?? 湲곕뫁癒몃━ (PillarCapPlacer) ???먯떇?쇰줈 諛곗튂?섎㈃ ?ㅼ????먮룞 cascade
 /// </summary>
 [RequireComponent(typeof(PillarCapPlacer))]
 public class PillarController : MonoBehaviour
 {
-    [Header("렌더러")]
-    [Tooltip("기둥 본체 메시 렌더러")]
+    [Header("Inspector")]
+    [Tooltip("Inspector field.")]
     public Renderer pillarRenderer;
 
-    [Header("Y축 스케일 제한")]
+    [Header("Y異??ㅼ????쒗븳")]
     public float minScaleY = 0.5f;
     public float maxScaleY = 4.0f;
 
-    // ── 상태 ──────────────────────────────────────────────────────
+    // ?? ?곹깭 ??????????????????????????????????????????????????????
     public PillarBuildState State      { get; private set; } = PillarBuildState.Idle;
     public int              GridSlotIndex { get; set; }      = -1;
 
-    /// <summary>스케일 변경 시 발생 — 지붕 등 연동 요소가 구독합니다.</summary>
+    /// <summary>?ㅼ???蹂寃???諛쒖깮 ??吏遺????곕룞 ?붿냼媛 援щ룆?⑸땲??</summary>
     public event System.Action<float> OnScaleYChanged;
 
     private PillarCapPlacer _capPlacer;
@@ -33,14 +33,14 @@ public class PillarController : MonoBehaviour
     {
         _capPlacer = GetComponent<PillarCapPlacer>();
 
-        // 렌더러 자동 탐색
+        // ?뚮뜑???먮룞 ?먯깋
         if (pillarRenderer == null)
             pillarRenderer = GetComponentInChildren<Renderer>();
 
         ApplyFeedback(FeedbackState.Idle);
     }
 
-    // ── 상태 전환 ─────────────────────────────────────────────────
+    // ?? ?곹깭 ?꾪솚 ?????????????????????????????????????????????????
 
     public void SetState(PillarBuildState newState)
     {
@@ -59,28 +59,28 @@ public class PillarController : MonoBehaviour
         ApplyFeedback(fb);
     }
 
-    // ── 망치질 진행 ───────────────────────────────────────────────
+    // ?? 留앹튂吏?吏꾪뻾 ???????????????????????????????????????????????
 
-    /// <summary>HammerStrikeDetector.OnHammerStrike → 이 함수에 연결하세요.</summary>
+    /// <summary>HammerStrikeDetector.OnHammerStrike ?????⑥닔???곌껐?섏꽭??</summary>
     public void OnStrikeReceived(Vector3 strikePos)
     {
-        // 페이즈 체크
+        // ?섏씠利?泥댄겕
         if (HanokBuildManager.Instance != null &&
             !HanokBuildManager.Instance.CanHammer) return;
 
-        // PillarCapPlacer에 타격 전달
+        // PillarCapPlacer???寃??꾨떖
         _capPlacer?.OnStrikeReceived(strikePos);
 
-        // 타격 순간 흰 플래시 피드백
+        // ?寃??쒓컙 ???뚮옒???쇰뱶諛?
         FeedbackManager.Instance?.HitFlash(pillarRenderer);
 
-        // 진행도 색상 업데이트
+        // 吏꾪뻾???됱긽 ?낅뜲?댄듃
         _strikeCount++;
         int required = _capPlacer ? _capPlacer.requiredStrikes : 3;
         FeedbackManager.Instance?.ShowProgress(pillarRenderer, _strikeCount, required);
     }
 
-    /// <summary>PillarCapPlacer 고정 완료 시 호출됩니다.</summary>
+    /// <summary>PillarCapPlacer 怨좎젙 ?꾨즺 ???몄텧?⑸땲??</summary>
     public void OnCapFixed()
     {
         State = PillarBuildState.Fixed;
@@ -90,7 +90,7 @@ public class PillarController : MonoBehaviour
         HanokBuildManager.Instance?.CheckPillarFixComplete();
     }
 
-    // ── 위치 이동 ─────────────────────────────────────────────────
+    // ?? ?꾩튂 ?대룞 ?????????????????????????????????????????????????
 
     public void MoveTo(Vector3 worldPos)
     {
@@ -98,10 +98,10 @@ public class PillarController : MonoBehaviour
         transform.position = worldPos;
     }
 
-    // ── Y축 스케일 (cascade) ──────────────────────────────────────
+    // ?? Y異??ㅼ???(cascade) ??????????????????????????????????????
 
     /// <summary>
-    /// 기둥 높이 조절. 기둥머리가 자식이면 자동으로 따라옵니다.
+    /// 湲곕뫁 ?믪씠 議곗젅. 湲곕뫁癒몃━媛 ?먯떇?대㈃ ?먮룞?쇰줈 ?곕씪?듬땲??
     /// </summary>
     public void AdjustScaleY(float delta)
     {
@@ -120,7 +120,7 @@ public class PillarController : MonoBehaviour
         OnScaleYChanged?.Invoke(newY);
     }
 
-    // ── 범위 감지 ─────────────────────────────────────────────────
+    // ?? 踰붿쐞 媛먯? ?????????????????????????????????????????????????
 
     public void OnHandEnterRange()
     {
@@ -134,7 +134,7 @@ public class PillarController : MonoBehaviour
             SetState(PillarBuildState.Idle);
     }
 
-    // ── 내부 ──────────────────────────────────────────────────────
+    // ?? ?대? ??????????????????????????????????????????????????????
 
     private void ApplyFeedback(FeedbackState state)
     {

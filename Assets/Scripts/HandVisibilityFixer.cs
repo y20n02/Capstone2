@@ -1,23 +1,23 @@
-using UnityEngine;
+﻿using UnityEngine;
 using Leap;
 
 /// <summary>
-/// GhostHands의 Generic Hand_Left / Right가 두 번째 Play부터 안 보이는
-/// Ultraleap SDK 초기화 버그를 해결합니다.
+/// GhostHands??Generic Hand_Left / Right媛 ??踰덉㎏ Play遺????蹂댁씠??
+/// Ultraleap SDK 珥덇린??踰꾧렇瑜??닿껐?⑸땲??
 ///
-/// [사용법]
-/// GhostHands GameObject에 이 스크립트를 Add Component하세요.
-/// Leap Provider 필드에 Physical Hands Manager를 드래그하세요.
-/// (Hand_Left/Right는 자동 탐색됩니다)
+/// [?ъ슜踰?
+/// GhostHands GameObject?????ㅽ겕由쏀듃瑜?Add Component?섏꽭??
+/// Leap Provider ?꾨뱶??Physical Hands Manager瑜??쒕옒洹명븯?몄슂.
+/// (Hand_Left/Right???먮룞 ?먯깋?⑸땲??
 /// </summary>
 public class HandVisibilityFixer : MonoBehaviour
 {
-    [Header("손 모델 오브젝트 (비워두면 자동 탐색)")]
+    [Header("??紐⑤뜽 ?ㅻ툕?앺듃 (鍮꾩썙?먮㈃ ?먮룞 ?먯깋)")]
     public GameObject handLeft;
     public GameObject handRight;
 
     [Header("Leap Provider")]
-    [Tooltip("Physical Hands Manager를 드래그하세요.")]
+    [Tooltip("Physical Hands Manager瑜??쒕옒洹명븯?몄슂.")]
     public LeapProvider leapProvider;
 
     void Awake()
@@ -28,10 +28,10 @@ public class HandVisibilityFixer : MonoBehaviour
         if (handLeft == null || handRight == null)
             AutoFindHandModels();
 
-        // Step 1: 비활성화 상태로 시작하는 문제 해결
+        // Step 1: 鍮꾪솢?깊솕 ?곹깭濡??쒖옉?섎뒗 臾몄젣 ?닿껐
         ForceActivateHands();
 
-        // Step 2: HandModelBase의 leapProvider 재할당 → 내부 이벤트 자동 재구독
+        // Step 2: HandModelBase??leapProvider ?ы븷?????대? ?대깽???먮룞 ?ш뎄??
         ForceReconnectProvider();
     }
 
@@ -51,12 +51,12 @@ public class HandVisibilityFixer : MonoBehaviour
         if (handLeft != null && !handLeft.activeSelf)
         {
             handLeft.SetActive(true);
-            Debug.Log("[HandVisibilityFixer] Generic Hand_Left 강제 활성화");
+            Debug.Log("[HandVisibilityFixer] Forced Generic Hand_Left active.");
         }
         if (handRight != null && !handRight.activeSelf)
         {
             handRight.SetActive(true);
-            Debug.Log("[HandVisibilityFixer] Generic Hand_Right 강제 활성화");
+            Debug.Log("[HandVisibilityFixer] Forced Generic Hand_Right active.");
         }
     }
 
@@ -64,12 +64,12 @@ public class HandVisibilityFixer : MonoBehaviour
     {
         if (leapProvider == null) return;
 
-        // HandModelBase.leapProvider 프로퍼티 setter가 이벤트 재구독을 처리함
+        // HandModelBase.leapProvider ?꾨줈?쇳떚 setter媛 ?대깽???ш뎄?낆쓣 泥섎━??
         var handModels = GetComponentsInChildren<HandModelBase>(includeInactive: true);
         foreach (var model in handModels)
         {
             model.leapProvider = leapProvider;
-            Debug.Log($"[HandVisibilityFixer] {model.name} → {leapProvider.name} 재연결 완료");
+            Debug.Log($"[HandVisibilityFixer] {model.name} ??{leapProvider.name} ?ъ뿰寃??꾨즺");
         }
     }
 }

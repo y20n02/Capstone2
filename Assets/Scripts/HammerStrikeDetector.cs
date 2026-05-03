@@ -1,25 +1,25 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 
 /// <summary>
-/// Ultraleap 손 추적 기반 망치질(Overhead Strike) 모션 감지기.
-/// 손바닥의 하강 속도가 임계값을 초과하면 OnHammerStrike 이벤트를 발생시킵니다.
+/// Ultraleap ??異붿쟻 湲곕컲 留앹튂吏?Overhead Strike) 紐⑥뀡 媛먯?湲?
+/// ?먮컮?μ쓽 ?섍컯 ?띾룄媛 ?꾧퀎媛믪쓣 珥덇낵?섎㈃ OnHammerStrike ?대깽?몃? 諛쒖깮?쒗궢?덈떎.
 /// </summary>
 public class HammerStrikeDetector : MonoBehaviour
 {
     [Header("Leap Motion")]
     public LeapServiceProvider leapProvider;
 
-    [Header("Strike 감지 설정")]
-    [Tooltip("망치질로 인식할 손 하강 속도 임계값 (m/s). 기본값 1.5")]
+    [Header("Strike 媛먯? ?ㅼ젙")]
+    [Tooltip("留앹튂吏덈줈 ?몄떇?????섍컯 ?띾룄 ?꾧퀎媛?(m/s). 湲곕낯媛?1.5")]
     public float strikeVelocityThreshold = 1.5f;
 
-    [Tooltip("연속 오작동 방지 쿨다운 시간 (초)")]
+    [Tooltip("?곗냽 ?ㅼ옉??諛⑹? 荑⑤떎???쒓컙 (珥?")]
     public float cooldownSeconds = 0.8f;
 
-    [Header("이벤트")]
-    [Tooltip("망치질 감지 시 발생. 타격 순간의 손바닥 위치(Vector3)를 전달합니다.")]
+    [Header("Inspector")]
+    [Tooltip("留앹튂吏?媛먯? ??諛쒖깮. ?寃??쒓컙???먮컮???꾩튂(Vector3)瑜??꾨떖?⑸땲??")]
     public UnityEvent<Vector3> OnHammerStrike;
 
     private float _cooldownTimer;
@@ -45,12 +45,12 @@ public class HammerStrikeDetector : MonoBehaviour
 
         foreach (Hand hand in frame.Hands)
         {
-            // 하강 속도 체크 (Y축 음수 = 아래로)
+            // ?섍컯 ?띾룄 泥댄겕 (Y異??뚯닔 = ?꾨옒濡?
             if (hand.PalmVelocity.y < -strikeVelocityThreshold)
             {
                 _cooldownTimer = cooldownSeconds;
                 OnHammerStrike?.Invoke(hand.PalmPosition);
-                break; // 한 프레임에 한 번만 처리
+                break; // ???꾨젅?꾩뿉 ??踰덈쭔 泥섎━
             }
         }
     }

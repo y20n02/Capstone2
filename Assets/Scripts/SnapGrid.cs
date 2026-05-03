@@ -1,46 +1,46 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
-/// 한옥 칸(間) 단위 격자 스냅 시스템.
-/// HanokManager 오브젝트에 부착하세요.
+/// ?쒖삦 移??? ?⑥쐞 寃⑹옄 ?ㅻ깄 ?쒖뒪??
+/// HanokManager ?ㅻ툕?앺듃??遺李⑺븯?몄슂.
 ///
-/// [나중에 한옥 전체 적용 시]
-/// gridCols / gridRows 값만 바꾸면 칸 수 조절 가능.
-/// 이 오브젝트의 transform.position이 한옥 중심점이 됩니다.
+/// [?섏쨷???쒖삦 ?꾩껜 ?곸슜 ??
+/// gridCols / gridRows 媛믩쭔 諛붽씀硫?移???議곗젅 媛??
+/// ???ㅻ툕?앺듃??transform.position???쒖삦 以묒떖?먯씠 ?⑸땲??
 /// </summary>
 public class SnapGrid : MonoBehaviour
 {
-    [Header("격자 설정")]
-    [Tooltip("가로(X) 칸 수 (기본 한옥: 3)")]
+    [Header("寃⑹옄 ?ㅼ젙")]
+    [Tooltip("媛濡?X) 移???(湲곕낯 ?쒖삦: 3)")]
     public int gridCols = 3;
 
-    [Tooltip("세로(Z) 칸 수 (기본 한옥: 2)")]
+    [Tooltip("?몃줈(Z) 移???(湲곕낯 ?쒖삦: 2)")]
     public int gridRows = 2;
 
-    [Tooltip("한 칸의 크기 (m). 한옥 기준 약 2.4~3.6m")]
+    [Tooltip("??移몄쓽 ?ш린 (m). ?쒖삦 湲곗? ??2.4~3.6m")]
     public float kanSize = 3.0f;
 
-    [Tooltip("스냅 감지 반경. 이 안에 들어오면 격자에 붙음")]
+    [Tooltip("?ㅻ깄 媛먯? 諛섍꼍. ???덉뿉 ?ㅼ뼱?ㅻ㈃ 寃⑹옄??遺숈쓬")]
     public float snapRadius = 0.8f;
 
-    [Header("시각화")]
+    [Header("Inspector")]
     public bool showGridGizmos = true;
     public Color gridColor     = new Color(1f, 1f, 0f, 0.4f);
     public Color snapColor     = new Color(0f, 1f, 0.5f, 0.8f);
 
-    // ── 격자 슬롯 상태 ────────────────────────────────────────────
-    private bool[] _slotOccupied; // true = 이미 기둥이 배치된 슬롯
+    // ?? 寃⑹옄 ?щ’ ?곹깭 ????????????????????????????????????????????
+    private bool[] _slotOccupied; // true = ?대? 湲곕뫁??諛곗튂???щ’
 
     void Awake()
     {
         _slotOccupied = new bool[gridCols * gridRows];
     }
 
-    // ── 공개 API ──────────────────────────────────────────────────
+    // ?? 怨듦컻 API ??????????????????????????????????????????????????
 
     /// <summary>
-    /// worldPos에서 가장 가까운 격자 슬롯을 찾아 스냅 위치와 인덱스를 반환.
-    /// snapRadius 밖이면 null 반환.
+    /// worldPos?먯꽌 媛??媛源뚯슫 寃⑹옄 ?щ’??李얠븘 ?ㅻ깄 ?꾩튂? ?몃뜳?ㅻ? 諛섑솚.
+    /// snapRadius 諛뽰씠硫?null 諛섑솚.
     /// </summary>
     public bool TryGetSnapPosition(Vector3 worldPos, out Vector3 snapPos, out int slotIndex)
     {
@@ -50,7 +50,7 @@ public class SnapGrid : MonoBehaviour
 
         for (int i = 0; i < gridCols * gridRows; i++)
         {
-            if (_slotOccupied[i]) continue; // 이미 차있는 슬롯 스킵
+            if (_slotOccupied[i]) continue; // ?대? 李⑥엳???щ’ ?ㅽ궢
 
             Vector3 slotWorld = SlotToWorld(i);
             float   dist      = Vector2.Distance(
@@ -78,21 +78,21 @@ public class SnapGrid : MonoBehaviour
         return false;
     }
 
-    /// <summary>슬롯을 점유 상태로 표시.</summary>
+    /// <summary>?щ’???먯쑀 ?곹깭濡??쒖떆.</summary>
     public void OccupySlot(int slotIndex)
     {
         if (slotIndex >= 0 && slotIndex < _slotOccupied.Length)
             _slotOccupied[slotIndex] = true;
     }
 
-    /// <summary>슬롯 점유 해제 (기둥 제거 시).</summary>
+    /// <summary>?щ’ ?먯쑀 ?댁젣 (湲곕뫁 ?쒓굅 ??.</summary>
     public void FreeSlot(int slotIndex)
     {
         if (slotIndex >= 0 && slotIndex < _slotOccupied.Length)
             _slotOccupied[slotIndex] = false;
     }
 
-    /// <summary>모든 Fixed 기둥의 월드 위치 반환 (지붕 시스템에서 사용).</summary>
+    /// <summary>紐⑤뱺 Fixed 湲곕뫁???붾뱶 ?꾩튂 諛섑솚 (吏遺??쒖뒪?쒖뿉???ъ슜).</summary>
     public Vector3[] GetAllSlotPositions()
     {
         Vector3[] positions = new Vector3[gridCols * gridRows];
@@ -101,14 +101,14 @@ public class SnapGrid : MonoBehaviour
         return positions;
     }
 
-    // ── 내부 헬퍼 ─────────────────────────────────────────────────
+    // ?? ?대? ?ы띁 ?????????????????????????????????????????????????
 
     private Vector3 SlotToWorld(int index)
     {
         int col = index % gridCols;
         int row = index / gridCols;
 
-        // 격자를 중앙 정렬
+        // 寃⑹옄瑜?以묒븰 ?뺣젹
         float offsetX = (gridCols - 1) * kanSize * 0.5f;
         float offsetZ = (gridRows - 1) * kanSize * 0.5f;
 
@@ -119,7 +119,7 @@ public class SnapGrid : MonoBehaviour
         );
     }
 
-    // ── 씬 뷰 시각화 ──────────────────────────────────────────────
+    // ?? ??酉??쒓컖????????????????????????????????????????????????
 
     void OnDrawGizmos()
     {
@@ -132,10 +132,10 @@ public class SnapGrid : MonoBehaviour
 
             Gizmos.color = occupied ? new Color(1f, 0.3f, 0.3f, 0.5f) : gridColor;
 
-            // 슬롯 마커
+            // ?щ’ 留덉빱
             Gizmos.DrawWireCube(pos, new Vector3(0.3f, 0.05f, 0.3f));
 
-            // 칸 영역 테두리
+            // 移??곸뿭 ?뚮몢由?
             Gizmos.color = new Color(gridColor.r, gridColor.g, gridColor.b, 0.15f);
             Gizmos.DrawWireCube(pos, new Vector3(kanSize, 0.02f, kanSize));
         }

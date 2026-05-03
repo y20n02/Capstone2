@@ -1,37 +1,37 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.Events;
 
 /// <summary>
-/// 한옥 건축 시뮬레이션 전체 흐름을 관리합니다.
-/// 씬의 중심 오브젝트에 부착하세요.
+/// ?쒖삦 嫄댁텞 ?쒕??덉씠???꾩껜 ?먮쫫??愿由ы빀?덈떎.
+/// ?ъ쓽 以묒떖 ?ㅻ툕?앺듃??遺李⑺븯?몄슂.
 ///
-/// [단계별 허용 인터랙션]
-/// Intro          : 없음 (손 인식 대기)
-/// MaterialSelect : Pinch로 재료 선택
-/// FoundationSetup: 양손 스케일로 대지 설정 → 망치질 확정
-/// PillarPlace    : Pinch+Drag 배치, 양손 Y스케일 조절
-/// PillarFix      : 망치질로 기둥 고정
-/// RoofAssemble   : Pinch+Drag 지붕 조립 → 망치질 확정
-/// Appreciation   : 적층 애니메이션 자동 재생
+/// [?④퀎蹂??덉슜 ?명꽣?숈뀡]
+/// Intro          : ?놁쓬 (???몄떇 ?湲?
+/// MaterialSelect : Pinch濡??щ즺 ?좏깮
+/// FoundationSetup: ?묒넀 ?ㅼ??쇰줈 ?吏 ?ㅼ젙 ??留앹튂吏??뺤젙
+/// PillarPlace    : Pinch+Drag 諛곗튂, ?묒넀 Y?ㅼ???議곗젅
+/// PillarFix      : 留앹튂吏덈줈 湲곕뫁 怨좎젙
+/// RoofAssemble   : Pinch+Drag 吏遺?議곕┰ ??留앹튂吏??뺤젙
+/// Appreciation   : ?곸링 ?좊땲硫붿씠???먮룞 ?ъ깮
 /// </summary>
 public class HanokBuildManager : MonoBehaviour
 {
     public static HanokBuildManager Instance { get; private set; }
 
-    [Header("현재 단계")]
+    [Header("?꾩옱 ?④퀎")]
     [SerializeField] private BuildPhase _currentPhase = BuildPhase.Intro;
     public BuildPhase CurrentPhase => _currentPhase;
 
-    [Header("단계별 인터랙션 허용 여부")]
+    [Header("?④퀎蹂??명꽣?숈뀡 ?덉슜 ?щ?")]
     public bool allowPinchDrag   = false;
     public bool allowTwoHandScale = false;
     public bool allowHammer      = false;
     public bool allowHandMenu    = true;
 
-    [Header("이벤트")]
+    [Header("Inspector")]
     public UnityEvent<BuildPhase> OnPhaseChanged;
 
-    // 단계별 허용 인터랙션 테이블
+    // ?④퀎蹂??덉슜 ?명꽣?숈뀡 ?뚯씠釉?
     // [BuildPhase] = (pinchDrag, twoHandScale, hammer, handMenu)
     private static readonly (bool, bool, bool, bool)[] _phasePermissions =
     {
@@ -52,7 +52,7 @@ public class HanokBuildManager : MonoBehaviour
 
     void Start() => ApplyPhase(_currentPhase);
 
-    // ── 단계 전환 API ──────────────────────────────────────────────
+    // ?? ?④퀎 ?꾪솚 API ??????????????????????????????????????????????
 
     public void GoToPhase(BuildPhase phase)
     {
@@ -60,7 +60,7 @@ public class HanokBuildManager : MonoBehaviour
         _currentPhase = phase;
         ApplyPhase(phase);
         OnPhaseChanged?.Invoke(phase);
-        Debug.Log($"[HanokBuildManager] 단계 전환 → {phase}");
+        Debug.Log($"[HanokBuildManager] ?④퀎 ?꾪솚 ??{phase}");
     }
 
     public void NextPhase()
@@ -70,16 +70,16 @@ public class HanokBuildManager : MonoBehaviour
             GoToPhase((BuildPhase)next);
     }
 
-    // ── 인터랙션 허용 조회 ────────────────────────────────────────
+    // ?? ?명꽣?숈뀡 ?덉슜 議고쉶 ????????????????????????????????????????
 
     public bool CanPinchDrag    => allowPinchDrag;
     public bool CanTwoHandScale => allowTwoHandScale;
     public bool CanHammer       => allowHammer;
     public bool CanHandMenu     => allowHandMenu;
 
-    // ── 단계 진행 조건 자동 체크 ─────────────────────────────────
+    // ?? ?④퀎 吏꾪뻾 議곌굔 ?먮룞 泥댄겕 ?????????????????????????????????
 
-    /// <summary>PillarFix 단계: 모든 기둥이 Fixed면 자동으로 다음 단계 이동</summary>
+    /// <summary>PillarFix ?④퀎: 紐⑤뱺 湲곕뫁??Fixed硫??먮룞?쇰줈 ?ㅼ쓬 ?④퀎 ?대룞</summary>
     public void CheckPillarFixComplete()
     {
         if (_currentPhase != BuildPhase.PillarFix) return;
@@ -93,12 +93,12 @@ public class HanokBuildManager : MonoBehaviour
 
         if (allFixed)
         {
-            Debug.Log("[HanokBuildManager] 모든 기둥 고정 완료 → RoofAssemble 진입");
+            Debug.Log("[HanokBuildManager] 紐⑤뱺 湲곕뫁 怨좎젙 ?꾨즺 ??RoofAssemble 吏꾩엯");
             GoToPhase(BuildPhase.RoofAssemble);
         }
     }
 
-    // ── 내부 ──────────────────────────────────────────────────────
+    // ?? ?대? ??????????????????????????????????????????????????????
 
     private void ApplyPhase(BuildPhase phase)
     {
