@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -73,6 +74,13 @@ public class MaterialSelectController : MonoBehaviour
     [Tooltip("현재 선택 이름 표시용. 없으면 생략 가능")]
     public Text selectedNameLabel;
 
+    [Header("페이드인 연출")]
+    [Tooltip("이 Canvas의 CanvasGroup — alpha 0→1 페이드인")]
+    public CanvasGroup fadeCanvasGroup;
+    public float fadeInDuration = 0.6f;
+    [Tooltip("Phase 1 검정이 유지되도록, 페이드 완료 후 비활성할 이전 Phase 루트")]
+    public GameObject previousPhaseRoot;
+
     [Header("완료 이벤트")]
     public UnityEvent onAllSelectionsComplete;
 
@@ -87,6 +95,36 @@ public class MaterialSelectController : MonoBehaviour
         ResetState();
         WireButtons();
         LoadCategory(0);
+
+        // Phase 1 검정 위에서 부드럽게 페이드인
+        if (fadeCanvasGroup != null)
+        {
+            fadeCanvasGroup.alpha = 0f;
+            StartCoroutine(FadeIn());
+        }
+    }
+
+    void OnDisable()
+    {
+        StopAllCoroutines();
+    }
+
+    IEnumerator FadeIn()
+    {
+        if (fadeCanvasGroup == null) yield break;
+
+        float t = 0f;
+        while (t < fadeInDuration)
+        {
+            t += Time.deltaTime;
+            fadeCanvasGroup.alpha = Mathf.Clamp01(t / fadeInDuration);
+            yield return null;
+        }
+        fadeCanvasGroup.alpha = 1f;
+
+        // 페이드 완료 → 뒤에 깔린 이전 Phase 정리
+        if (previousPhaseRoot != null)
+            previousPhaseRoot.SetActive(false);
     }
 
     void ResetState()
