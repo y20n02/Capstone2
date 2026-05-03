@@ -121,11 +121,9 @@ public class IntroUIController : MonoBehaviour
         {
             case UIState.Idle:
                 SetActive(idleScreen, true);
-                SetActive(ringGroup, true);
+                SetActive(ringGroup, false);  // 대기 중엔 링 숨김
 
                 if (ringFillImage  != null) ringFillImage.fillAmount  = 0f;
-                if (ringFillImage  != null) ringFillImage.color        = ringIdleColor;
-                if (ringBgImage    != null) ringBgImage.color          = ringIdleColor;
                 SetGuide(idleMessage);
                 break;
 
