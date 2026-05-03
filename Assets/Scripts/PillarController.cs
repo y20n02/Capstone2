@@ -19,6 +19,10 @@ public class PillarController : MonoBehaviour
     public float minScaleY = 0.5f;
     public float maxScaleY = 4.0f;
 
+    [Header("Scale Feedback")]
+    [Tooltip("White/red bounds outline shown while the pillar height is being adjusted.")]
+    public PillarScaleOutline scaleOutline;
+
     // ?? ?곹깭 ??????????????????????????????????????????????????????
     public PillarBuildState State      { get; private set; } = PillarBuildState.Idle;
     public int              GridSlotIndex { get; set; }      = -1;
@@ -36,6 +40,12 @@ public class PillarController : MonoBehaviour
         // ?뚮뜑???먮룞 ?먯깋
         if (pillarRenderer == null)
             pillarRenderer = GetComponentInChildren<Renderer>();
+
+        if (scaleOutline == null)
+            scaleOutline = GetComponent<PillarScaleOutline>();
+        if (scaleOutline == null)
+            scaleOutline = gameObject.AddComponent<PillarScaleOutline>();
+        scaleOutline.targetRenderer = pillarRenderer;
 
         ApplyFeedback(FeedbackState.Idle);
     }
@@ -107,16 +117,17 @@ public class PillarController : MonoBehaviour
     {
         if (State == PillarBuildState.Fixed) return;
 
-        float newY = Mathf.Clamp(
-            transform.localScale.y + delta,
-            minScaleY, maxScaleY
-        );
+        float requestedY = transform.localScale.y + delta;
+        float newY = Mathf.Clamp(requestedY, minScaleY, maxScaleY);
+        bool outOfRange = requestedY < minScaleY || requestedY > maxScaleY;
+
         transform.localScale = new Vector3(
             transform.localScale.x,
             newY,
             transform.localScale.z
         );
 
+        scaleOutline?.Show(outOfRange);
         OnScaleYChanged?.Invoke(newY);
     }
 
