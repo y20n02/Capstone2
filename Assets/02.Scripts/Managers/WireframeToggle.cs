@@ -1,26 +1,26 @@
-using UnityEngine;
+﻿using UnityEngine;
 using System.Collections.Generic;
 
 /// <summary>
-/// 와이어프레임 블루프린트 토글
-/// 버튼 OnClick에 ToggleWireframe() 연결
+/// ??댁뼱?꾨젅??釉붾（?꾨┛???좉?
+/// 踰꾪듉 OnClick??ToggleWireframe() ?곌껐
 /// </summary>
 public class WireframeToggle : MonoBehaviour
 {
-    [Header("와이어프레임 적용할 루트 오브젝트")]
+    [Header("??댁뼱?꾨젅???곸슜??猷⑦듃 ?ㅻ툕?앺듃")]
     public GameObject[] targetRoots;
 
-    [Header("와이어프레임 셰이더")]
+    [Header("Inspector")]
     public Material wireframeMaterial;
 
     private bool isWireframe = false;
 
-    // 원본 머티리얼 저장
+    // ?먮낯 癒명떚由ъ뼹 ???
     private Dictionary<Renderer, Material[]> originalMaterials = new Dictionary<Renderer, Material[]>();
 
     void Start()
     {
-        // 원본 머티리얼 미리 저장
+        // ?먮낯 癒명떚由ъ뼹 誘몃━ ???
         foreach (var root in targetRoots)
         {
             if (root == null) continue;
@@ -43,7 +43,7 @@ public class WireframeToggle : MonoBehaviour
             {
                 if (isWireframe)
                 {
-                    // 슬롯 수만큼 와이어프레임 머티리얼로 교체
+                    // ?щ’ ?섎쭔????댁뼱?꾨젅??癒명떚由ъ뼹濡?援먯껜
                     var wireMats = new Material[r.materials.Length];
                     for (int i = 0; i < wireMats.Length; i++)
                         wireMats[i] = wireframeMaterial;
@@ -51,7 +51,7 @@ public class WireframeToggle : MonoBehaviour
                 }
                 else
                 {
-                    // 원본 복원
+                    // ?먮낯 蹂듭썝
                     if (originalMaterials.ContainsKey(r))
                         r.materials = originalMaterials[r];
                 }

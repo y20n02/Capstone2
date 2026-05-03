@@ -1,23 +1,23 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 /// <summary>
-/// prev_Roof 같은 고스트 가이드 오브젝트에 붙여두면
-/// 런타임에 자동으로 반투명 머티리얼로 교체해준다.
-/// SetSnapping(true) 호출 시 밝게 펄스하여 스냅 가능 상태를 알린다.
-/// 원본 머티리얼은 수정하지 않는다.
+/// prev_Roof 媛숈? 怨좎뒪??媛?대뱶 ?ㅻ툕?앺듃??遺숈뿬?먮㈃
+/// ?고??꾩뿉 ?먮룞?쇰줈 諛섑닾紐?癒명떚由ъ뼹濡?援먯껜?댁???
+/// SetSnapping(true) ?몄텧 ??諛앷쾶 ?꾩뒪?섏뿬 ?ㅻ깄 媛???곹깭瑜??뚮┛??
+/// ?먮낯 癒명떚由ъ뼹? ?섏젙?섏? ?딅뒗??
 /// </summary>
 public class GhostRenderer : MonoBehaviour
 {
-    [Header("기본 고스트")]
+    [Header("Inspector")]
     [Range(0f, 1f)]
     public float alpha = 0.35f;
-    public Color tint = new Color(0.6f, 0.8f, 1f, 1f); // 푸른빛
+    public Color tint = new Color(0.6f, 0.8f, 1f, 1f); // ?몃Ⅸ鍮?
 
-    [Header("스냅 가능 상태 (지붕이 목표 근처에 왔을 때)")]
+    [Header("?ㅻ깄 媛???곹깭 (吏遺뺤씠 紐⑺몴 洹쇱쿂???붿쓣 ??")]
     [Range(0f, 1f)]
     public float snapAlpha = 0.75f;
-    public Color snapTint = new Color(1f, 0.95f, 0.4f, 1f); // 골드빛
-    public float pulseSpeed = 3f;                            // 펄스 속도
+    public Color snapTint = new Color(1f, 0.95f, 0.4f, 1f); // 怨⑤뱶鍮?
+    public float pulseSpeed = 3f;                            // ?꾩뒪 ?띾룄
 
     private Material[] _ghostMats;
     private bool _isSnapping = false;
@@ -31,7 +31,7 @@ public class GhostRenderer : MonoBehaviour
     {
         if (!_isSnapping || _ghostMats == null) return;
 
-        // 알파 펄스: snapAlpha 기준으로 ±0.15 진동
+        // ?뚰뙆 ?꾩뒪: snapAlpha 湲곗??쇰줈 짹0.15 吏꾨룞
         float pulse = snapAlpha + Mathf.Sin(Time.time * pulseSpeed) * 0.15f;
         Color c = snapTint;
         c.a = Mathf.Clamp01(pulse);
@@ -40,8 +40,8 @@ public class GhostRenderer : MonoBehaviour
     }
 
     /// <summary>
-    /// RoofController에서 IsNearTarget() 결과를 여기로 넘겨준다.
-    /// SnapHighlight 필드 대신 이 오브젝트를 직접 쓰면 됨.
+    /// RoofController?먯꽌 IsNearTarget() 寃곌낵瑜??ш린濡??섍꺼以??
+    /// SnapHighlight ?꾨뱶 ??????ㅻ툕?앺듃瑜?吏곸젒 ?곕㈃ ??
     /// </summary>
     public void SetSnapping(bool snapping)
     {
@@ -50,7 +50,7 @@ public class GhostRenderer : MonoBehaviour
 
         if (!snapping)
         {
-            // 기본 고스트 색으로 복귀
+            // 湲곕낯 怨좎뒪???됱쑝濡?蹂듦?
             Color c = tint;
             c.a = alpha;
             foreach (var mat in _ghostMats)
@@ -58,9 +58,9 @@ public class GhostRenderer : MonoBehaviour
         }
     }
 
-    // ──────────────────────────────────────
-    // 내부
-    // ──────────────────────────────────────
+    // ??????????????????????????????????????
+    // ?대?
+    // ??????????????????????????????????????
 
     Material[] BuildGhostMaterials()
     {
