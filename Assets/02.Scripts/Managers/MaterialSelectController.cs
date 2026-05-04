@@ -184,6 +184,8 @@ public class MaterialSelectController : MonoBehaviour
     [Header("이벤트")]
     public UnityEvent onAllSelectionsComplete;
 
+    private Text selectedEnglishLabel;
+
     // ?ㅻⅨ ?ㅽ겕由쏀듃?먯꽌 李몄“ 媛?ν븳 ?좏깮 寃곌낵
     public Dictionary<string, MaterialOption> Selections { get; private set; }
         = new Dictionary<string, MaterialOption>();
@@ -195,6 +197,7 @@ public class MaterialSelectController : MonoBehaviour
     private Mesh[] defaultSharedMeshes;
     private Material[][] defaultSharedMaterials;
     private GameObject spawnedShowcaseObject;
+    private Image figmaBackgroundImage;
 
     void OnEnable()
     {
@@ -658,6 +661,18 @@ public class MaterialSelectController : MonoBehaviour
         var cat = categories[index];
         RestoreDefaultShowcase();
         ApplyShowcaseVisibilityForCurrentCategory();
+        if (figmaBackgroundImage == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
+            Transform bg = canvas != null ? FindChildRecursive(canvas.transform, "FigmaBackgroundImage") : null;
+            if (bg != null) figmaBackgroundImage = bg.GetComponent<Image>();
+        }
+        if (figmaBackgroundImage != null)
+        {
+            Sprite bgSprite = GetFigmaBackgroundSprite(cat.categoryName);
+            if (bgSprite != null) figmaBackgroundImage.sprite = bgSprite;
+        }
 
         if (categoryRailLabels != null)
         {
@@ -682,8 +697,9 @@ public class MaterialSelectController : MonoBehaviour
 
             if (hasOption)
             {
-                thumbnailImages[i].sprite = GetOptionPreviewSprite(cat.options[i]);
-                thumbnailImages[i].color = GetOptionPreviewColor(cat.options[i]);
+                Sprite figmaOptionSprite = GetFigmaOptionSprite(cat.categoryName, cat.options[i].optionName);
+                thumbnailImages[i].sprite = figmaOptionSprite ?? GetOptionPreviewSprite(cat.options[i]);
+                thumbnailImages[i].color = figmaOptionSprite != null ? Color.white : GetOptionPreviewColor(cat.options[i]);
                 thumbnailImages[i].preserveAspect = false;
                 thumbnailButtons[i].gameObject.SetActive(true);
             }
@@ -711,8 +727,9 @@ public class MaterialSelectController : MonoBehaviour
         }
 
         // ?쇰꺼
-        if (categoryTitleLabel != null) categoryTitleLabel.text = cat.categoryName;
+        if (categoryTitleLabel != null) categoryTitleLabel.text = $"원하는 {cat.categoryName}를 선택하세요.";
         if (selectedNameLabel != null) selectedNameLabel.text = "";
+        if (selectedEnglishLabel != null) selectedEnglishLabel.text = "";
 
         // ?ㅼ쓬 踰꾪듉? ?좏깮 ?꾧퉴吏?鍮꾪솢??
         if (nextButton != null) nextButton.interactable = false;
@@ -747,6 +764,8 @@ public class MaterialSelectController : MonoBehaviour
 
         if (selectedNameLabel != null)
             selectedNameLabel.text = cat.options[thumbnailIndex].optionName;
+        if (selectedEnglishLabel != null)
+            selectedEnglishLabel.text = GetEnglishSubtitle(cat.options[thumbnailIndex].optionName);
 
         if (nextButton != null) nextButton.interactable = true;
     }
@@ -761,6 +780,10 @@ public class MaterialSelectController : MonoBehaviour
             if (option == null) continue;
             if (option.material3D == null && option.optionPrefab == null) continue;
             ShowOptionOnShowcase(option);
+            if (selectedNameLabel != null)
+                selectedNameLabel.text = option.optionName;
+            if (selectedEnglishLabel != null)
+                selectedEnglishLabel.text = GetEnglishSubtitle(option.optionName);
             return;
         }
 
@@ -820,6 +843,52 @@ public class MaterialSelectController : MonoBehaviour
 
         Texture2D texture = GetMaterialTexture(option.material3D);
         if (texture == null) return CreateCircleSprite(96, Color.white);
+
+        if (TexturePreviewSprites.TryGetValue(texture, out Sprite cached) && cached != null)
+            return cached;
+
+        Sprite sprite = Sprite.Create(
+            texture,
+            new Rect(0, 0, texture.width, texture.height),
+            new Vector2(0.5f, 0.5f),
+            100f
+        );
+        TexturePreviewSprites[texture] = sprite;
+        return sprite;
+    }
+
+    private static Sprite GetFigmaBackgroundSprite(string categoryName)
+    {
+        if (string.IsNullOrEmpty(categoryName)) return LoadFigmaSprite("bg_wood");
+        if (categoryName.Contains("수막새")) return LoadFigmaSprite("bg_sumaksae");
+        return LoadFigmaSprite("bg_wood");
+    }
+
+    private static Sprite GetFigmaOptionSprite(string categoryName, string optionName)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (!string.IsNullOrEmpty(categoryName) && categoryName.Contains("수막새"))
+        {
+            if (optionName.Contains("연화")) return LoadFigmaSprite("sumaksae_yeonhwa");
+            if (optionName.Contains("보상")) return LoadFigmaSprite("sumaksae_bosanghwa");
+            if (optionName.Contains("대원사")) return LoadFigmaSprite("sumaksae_daewonsa");
+        }
+
+        if (optionName.Contains("밤")) return LoadFigmaSprite("wood_chestnut");
+        if (optionName.Contains("느티")) return LoadFigmaSprite("wood_zelkova");
+        if (optionName.Contains("소나")) return LoadFigmaSprite("wood_pine");
+
+        return null;
+    }
+
+    private static Sprite LoadFigmaSprite(string resourceName)
+    {
+        if (string.IsNullOrEmpty(resourceName)) return null;
+
+        string path = $"MaterialSelectFigma/{resourceName}";
+        Texture2D texture = Resources.Load<Texture2D>(path);
+        if (texture == null) return null;
 
         if (TexturePreviewSprites.TryGetValue(texture, out Sprite cached) && cached != null)
             return cached;
@@ -1027,6 +1096,13 @@ public class MaterialSelectController : MonoBehaviour
     [ContextMenu("Build Reference UI (Camera + Leap Pinch)")]
     public void BuildReferenceUI()
     {
+        referenceTextColor = Color.black;
+        referenceMutedTextColor = new Color(0f, 0f, 0f, 0.5f);
+        referencePanelColor = new Color(1f, 1f, 1f, 0f);
+        referenceLineColor = new Color(0f, 0f, 0f, 0.35f);
+        referenceGoldColor = Color.black;
+        dimBackdropColor = new Color(1f, 1f, 1f, 0.62f);
+
         Canvas canvas = GetComponentInParent<Canvas>();
         if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
         if (canvas == null)
@@ -1053,45 +1129,62 @@ public class MaterialSelectController : MonoBehaviour
         if (canvas.GetComponent<GraphicRaycaster>() == null)
             canvas.gameObject.AddComponent<GraphicRaycaster>();
 
+        Transform oldRoot = canvas.transform.Find("MaterialSelect_ReferenceUI");
+        if (oldRoot != null)
+        {
+            if (Application.isPlaying) Destroy(oldRoot.gameObject);
+            else DestroyImmediate(oldRoot.gameObject);
+        }
+
         var root = CreateUI("MaterialSelect_ReferenceUI", canvas.transform, new Color(1f, 1f, 1f, 0f), stretchToParent: true);
         root.GetComponent<Image>().raycastTarget = false;
+
+        var figmaBg = CreateUI("FigmaBackgroundImage", root.transform, Color.white, stretchToParent: true);
+        figmaBg.transform.SetAsFirstSibling();
+        figmaBackgroundImage = figmaBg.GetComponent<Image>();
+        figmaBackgroundImage.sprite = LoadFigmaSprite("bg_wood");
+        figmaBackgroundImage.type = Image.Type.Simple;
+        figmaBackgroundImage.preserveAspect = false;
+        figmaBackgroundImage.color = new Color(1f, 1f, 1f, 0.3f);
+        figmaBackgroundImage.raycastTarget = false;
 
         GameObject backdrop = null;
         if (buildDimBackdrop)
         {
             backdrop = CreateUI("ReferenceDimBackdrop", root.transform, dimBackdropColor, stretchToParent: true);
-            backdrop.transform.SetAsFirstSibling();
+            backdrop.transform.SetSiblingIndex(1);
             backdrop.GetComponent<Image>().raycastTarget = false;
         }
 
-        var frame = CreateUI("ReferenceFrame", root.transform, new Color(0f, 0f, 0f, 0.16f), stretchToParent: true);
-        if (backdrop != null) backdrop.transform.SetAsFirstSibling();
+        var frame = CreateUI("ReferenceFrame", root.transform, new Color(1f, 1f, 1f, 0.18f), stretchToParent: true);
+        if (backdrop != null) backdrop.transform.SetSiblingIndex(1);
         frame.GetComponent<Image>().raycastTarget = false;
         var frameOutline = frame.AddComponent<Outline>();
-        frameOutline.effectColor = new Color(1f, 1f, 1f, 0.16f);
+        frameOutline.effectColor = new Color(1f, 1f, 1f, 0.08f);
         frameOutline.effectDistance = new Vector2(1f, -1f);
 
-        var titleGO = CreateText(root.transform, "Title", "부자재 선택", 34, FontStyle.Bold);
+        var titleGO = CreateText(root.transform, "Title", "원하는 목재를 선택하세요.", 42, FontStyle.Normal);
         var title = titleGO.GetComponent<Text>();
-        title.text = "CHOOSE YOUR MATERIAL";
         title.color = referenceTextColor;
-        AnchorTop(titleGO.GetComponent<RectTransform>(), 74, 640, 64);
+        AnchorTop(titleGO.GetComponent<RectTransform>(), 72, 720, 64);
+        categoryTitleLabel = title;
 
-        var hintGO = CreateText(root.transform, "Hint", "손끝을 올리고 핀치해서 선택", 22, FontStyle.Normal);
+        var hintGO = CreateText(root.transform, "SelectedEnglishLabel", "", 20, FontStyle.Normal);
         var hintRT = hintGO.GetComponent<RectTransform>();
         hintRT.anchorMin = new Vector2(0.5f, 1f);
         hintRT.anchorMax = new Vector2(0.5f, 1f);
         hintRT.pivot = new Vector2(0.5f, 1f);
-        hintRT.anchoredPosition = new Vector2(0, -124);
+        hintRT.anchoredPosition = new Vector2(0, -220);
         hintRT.sizeDelta = new Vector2(520, 40);
         hintGO.GetComponent<Text>().color = referenceMutedTextColor;
+        selectedEnglishLabel = hintGO.GetComponent<Text>();
 
         var categoryRail = CreateUI("CategoryRail_Left", root.transform, Color.clear);
         var categoryRT = categoryRail.GetComponent<RectTransform>();
         categoryRT.anchorMin = new Vector2(0f, 0.5f);
         categoryRT.anchorMax = new Vector2(0f, 0.5f);
         categoryRT.pivot = new Vector2(0f, 0.5f);
-        categoryRT.anchoredPosition = new Vector2(136, 8);
+        categoryRT.anchoredPosition = new Vector2(180, 8);
         categoryRT.sizeDelta = new Vector2(270, 440);
 
         Image[] dots = new Image[3];
@@ -1105,7 +1198,7 @@ public class MaterialSelectController : MonoBehaviour
             labelRT.anchorMin = new Vector2(0f, 0.5f);
             labelRT.anchorMax = new Vector2(0f, 0.5f);
             labelRT.pivot = new Vector2(0f, 0.5f);
-            labelRT.anchoredPosition = new Vector2(0, y);
+            labelRT.anchoredPosition = new Vector2(-12, y);
             labelRT.sizeDelta = new Vector2(92, 48);
             labelGO.GetComponent<Text>().alignment = TextAnchor.MiddleRight;
             labelGO.GetComponent<Text>().color = referenceTextColor;
@@ -1116,12 +1209,12 @@ public class MaterialSelectController : MonoBehaviour
             dotRT.anchorMin = new Vector2(0f, 0.5f);
             dotRT.anchorMax = new Vector2(0f, 0.5f);
             dotRT.pivot = new Vector2(0.5f, 0.5f);
-            dotRT.anchoredPosition = new Vector2(126, y);
-            dotRT.sizeDelta = new Vector2(42, 42);
+            dotRT.anchoredPosition = new Vector2(120, y);
+            dotRT.sizeDelta = new Vector2(i == 1 ? 70 : 58, i == 1 ? 70 : 58);
             dots[i] = dotGO.GetComponent<Image>();
             dots[i].sprite = CreateCircleSprite(64, Color.white);
             var dotOutline = dotGO.AddComponent<Outline>();
-            dotOutline.effectColor = new Color(1f, 0.78f, 0.38f, 0.55f);
+            dotOutline.effectColor = new Color(0f, 0f, 0f, 0.22f);
             dotOutline.effectDistance = new Vector2(1f, -1f);
 
             var lineGO = CreateUI($"CategoryLine_{i + 1}", categoryRail.transform, referenceLineColor);
@@ -1129,8 +1222,8 @@ public class MaterialSelectController : MonoBehaviour
             lineRT.anchorMin = new Vector2(0f, 0.5f);
             lineRT.anchorMax = new Vector2(0f, 0.5f);
             lineRT.pivot = new Vector2(0.5f, 0.5f);
-            lineRT.anchoredPosition = new Vector2(126, y - 62f);
-            lineRT.sizeDelta = new Vector2(3, 78);
+            lineRT.anchoredPosition = new Vector2(120, y - 62f);
+            lineRT.sizeDelta = new Vector2(2, 86);
             if (i == 2) lineGO.SetActive(false);
         }
         categoryDots = dots;
@@ -1141,8 +1234,8 @@ public class MaterialSelectController : MonoBehaviour
         optionsRT.anchorMin = new Vector2(1f, 0.5f);
         optionsRT.anchorMax = new Vector2(1f, 0.5f);
         optionsRT.pivot = new Vector2(1f, 0.5f);
-        optionsRT.anchoredPosition = new Vector2(-124, 0);
-        optionsRT.sizeDelta = new Vector2(320, 520);
+        optionsRT.anchoredPosition = new Vector2(-170, 0);
+        optionsRT.sizeDelta = new Vector2(360, 520);
 
         var optionsPanel = CreateUI("OptionPanel_Backdrop", optionsRail.transform, referencePanelColor);
         var optionsPanelRT = optionsPanel.GetComponent<RectTransform>();
@@ -1152,9 +1245,7 @@ public class MaterialSelectController : MonoBehaviour
         optionsPanelRT.offsetMax = new Vector2(0f, 16f);
         optionsPanel.transform.SetAsFirstSibling();
         optionsPanel.GetComponent<Image>().raycastTarget = false;
-        var panelOutline = optionsPanel.AddComponent<Outline>();
-        panelOutline.effectColor = new Color(1f, 1f, 1f, 0.18f);
-        panelOutline.effectDistance = new Vector2(1f, -1f);
+        optionsPanel.SetActive(false);
 
         var panelTitle = CreateText(optionsRail.transform, "OptionPanelTitle", "재료 선택", 21, FontStyle.Bold);
         var panelTitleRT = panelTitle.GetComponent<RectTransform>();
@@ -1164,7 +1255,7 @@ public class MaterialSelectController : MonoBehaviour
         panelTitleRT.anchoredPosition = new Vector2(34, -24);
         panelTitleRT.sizeDelta = new Vector2(220, 44);
         panelTitle.GetComponent<Text>().alignment = TextAnchor.MiddleLeft;
-        panelTitle.GetComponent<Text>().color = referenceTextColor;
+        panelTitle.GetComponent<Text>().color = Color.clear;
 
         Button[] btns = new Button[3];
         Image[] imgs = new Image[3];
@@ -1175,29 +1266,29 @@ public class MaterialSelectController : MonoBehaviour
         {
             float y = 160f - i * 160f;
 
-            var lineGO = CreateUI($"OptionStem_{i + 1}", optionsRail.transform, new Color(1f, 0.78f, 0.38f, 0.18f));
+            var lineGO = CreateUI($"OptionStem_{i + 1}", optionsRail.transform, new Color(0f, 0f, 0f, 0.28f));
             var lineRT = lineGO.GetComponent<RectTransform>();
             lineRT.anchorMin = new Vector2(1f, 0.5f);
             lineRT.anchorMax = new Vector2(1f, 0.5f);
             lineRT.pivot = new Vector2(0.5f, 0.5f);
-            lineRT.anchoredPosition = new Vector2(-146, y - 80f);
-            lineRT.sizeDelta = new Vector2(3, 105);
+            lineRT.anchoredPosition = new Vector2(-168, y - 78f);
+            lineRT.sizeDelta = new Vector2(2, 104);
             if (i == 2) lineGO.SetActive(false);
 
-            var btnGO = CreateUI($"OptionNode_{i + 1}", optionsRail.transform, new Color(0.03f, 0.05f, 0.055f, 0.86f));
+            var btnGO = CreateUI($"OptionNode_{i + 1}", optionsRail.transform, new Color(1f, 1f, 1f, 0f));
             var btnRT = btnGO.GetComponent<RectTransform>();
             btnRT.anchorMin = new Vector2(1f, 0.5f);
             btnRT.anchorMax = new Vector2(1f, 0.5f);
             btnRT.pivot = new Vector2(0.5f, 0.5f);
-            btnRT.anchoredPosition = new Vector2(-152, y);
-            btnRT.sizeDelta = new Vector2(268, 92);
+            btnRT.anchoredPosition = new Vector2(-150, y);
+            btnRT.sizeDelta = new Vector2(300, 118);
 
             var cardImg = btnGO.GetComponent<Image>();
-            cardImg.color = new Color(0.03f, 0.05f, 0.055f, 0.72f);
+            cardImg.color = new Color(1f, 1f, 1f, 0f);
             cardImg.sprite = CreateRoundedRectSprite(48, 16, Color.white);
             cardImg.type = Image.Type.Sliced;
             var cardOutline = btnGO.AddComponent<Outline>();
-            cardOutline.effectColor = new Color(1f, 1f, 1f, 0.08f);
+            cardOutline.effectColor = new Color(1f, 1f, 1f, 0f);
             cardOutline.effectDistance = new Vector2(1f, -1f);
 
             var btn = btnGO.AddComponent<Button>();
@@ -1209,19 +1300,16 @@ public class MaterialSelectController : MonoBehaviour
             colors.selectedColor = new Color(1f, 0.82f, 0.42f, 1f);
             btn.colors = colors;
 
-            var marker = CreateUI($"SelectionRing_{i + 1}", btnGO.transform, new Color(1f, 0.78f, 0.38f, 0.08f));
+            var marker = CreateUI($"SelectionRing_{i + 1}", btnGO.transform, Color.black);
             var markerRT = marker.GetComponent<RectTransform>();
-            markerRT.anchorMin = Vector2.zero;
-            markerRT.anchorMax = Vector2.one;
-            markerRT.offsetMin = new Vector2(-3, -3);
-            markerRT.offsetMax = new Vector2(3, 3);
+            markerRT.anchorMin = new Vector2(0f, 0.5f);
+            markerRT.anchorMax = new Vector2(0f, 0.5f);
+            markerRT.pivot = new Vector2(0.5f, 0.5f);
+            markerRT.anchoredPosition = new Vector2(54, 0);
+            markerRT.sizeDelta = new Vector2(120, 120);
             Image markerImage = marker.GetComponent<Image>();
-            markerImage.sprite = CreateRoundedRectSprite(48, 16, Color.white);
-            markerImage.type = Image.Type.Sliced;
+            markerImage.sprite = CreateCircleSprite(256, Color.white);
             marker.GetComponent<Image>().raycastTarget = false;
-            var markerOutline = marker.AddComponent<Outline>();
-            markerOutline.effectColor = referenceGoldColor;
-            markerOutline.effectDistance = new Vector2(2f, -2f);
             marker.SetActive(false);
 
             var swatchGO = CreateUI($"OptionSwatch_{i + 1}", btnGO.transform, Color.white);
@@ -1229,8 +1317,8 @@ public class MaterialSelectController : MonoBehaviour
             swatchRT.anchorMin = new Vector2(0f, 0.5f);
             swatchRT.anchorMax = new Vector2(0f, 0.5f);
             swatchRT.pivot = new Vector2(0.5f, 0.5f);
-            swatchRT.anchoredPosition = new Vector2(52, 0);
-            swatchRT.sizeDelta = new Vector2(68, 68);
+            swatchRT.anchoredPosition = new Vector2(54, 0);
+            swatchRT.sizeDelta = new Vector2(i == 0 ? 104 : 80, i == 0 ? 104 : 80);
             var mask = swatchGO.AddComponent<Mask>();
             mask.showMaskGraphic = true;
             var swatchMaskImage = swatchGO.GetComponent<Image>();
@@ -1238,7 +1326,7 @@ public class MaterialSelectController : MonoBehaviour
             swatchMaskImage.color = Color.white;
             swatchMaskImage.raycastTarget = false;
             var swatchOutline = swatchGO.AddComponent<Outline>();
-            swatchOutline.effectColor = new Color(1f, 0.88f, 0.62f, 0.7f);
+            swatchOutline.effectColor = new Color(0f, 0f, 0f, 0.16f);
             swatchOutline.effectDistance = new Vector2(1f, -1f);
 
             var textureGO = CreateUI($"OptionSwatchTexture_{i + 1}", swatchGO.transform, Color.white, stretchToParent: true);
@@ -1253,8 +1341,8 @@ public class MaterialSelectController : MonoBehaviour
             labelRT.anchorMin = new Vector2(0f, 0.5f);
             labelRT.anchorMax = new Vector2(0f, 0.5f);
             labelRT.pivot = new Vector2(0f, 0.5f);
-            labelRT.anchoredPosition = new Vector2(108, 8);
-            labelRT.sizeDelta = new Vector2(150, 42);
+            labelRT.anchoredPosition = new Vector2(142, 0);
+            labelRT.sizeDelta = new Vector2(160, 42);
             labelGO.GetComponent<Text>().alignment = TextAnchor.MiddleLeft;
             labelGO.GetComponent<Text>().color = referenceTextColor;
             optionLabels[i] = labelGO.GetComponent<Text>();
@@ -1269,29 +1357,31 @@ public class MaterialSelectController : MonoBehaviour
         selectionMarkers = markers;
         optionNameLabels = optionLabels;
 
-        var selectedGO = CreateText(root.transform, "SelectedNameLabel", "", 26, FontStyle.Bold);
+        var selectedGO = CreateText(root.transform, "SelectedNameLabel", "", 36, FontStyle.Bold);
         var selectedRT = selectedGO.GetComponent<RectTransform>();
-        selectedRT.anchorMin = new Vector2(0.5f, 0f);
-        selectedRT.anchorMax = new Vector2(0.5f, 0f);
-        selectedRT.pivot = new Vector2(0.5f, 0f);
-        selectedRT.anchoredPosition = new Vector2(0, 142);
-        selectedRT.sizeDelta = new Vector2(520, 48);
+        selectedRT.anchorMin = new Vector2(0.5f, 1f);
+        selectedRT.anchorMax = new Vector2(0.5f, 1f);
+        selectedRT.pivot = new Vector2(0.5f, 1f);
+        selectedRT.anchoredPosition = new Vector2(0, -170);
+        selectedRT.sizeDelta = new Vector2(520, 56);
         selectedNameLabel = selectedGO.GetComponent<Text>();
         selectedNameLabel.color = referenceTextColor;
+
+        BuildFigmaTagPills(root.transform);
 
         var nextGO = CreateUI("NextButton", root.transform, new Color(0.03f, 0.035f, 0.035f, 0.92f));
         var nextRT = nextGO.GetComponent<RectTransform>();
         nextRT.anchorMin = new Vector2(0.5f, 0f);
         nextRT.anchorMax = new Vector2(0.5f, 0f);
         nextRT.pivot = new Vector2(0.5f, 0f);
-        nextRT.anchoredPosition = new Vector2(0, 64);
-        nextRT.sizeDelta = new Vector2(172, 54);
+        nextRT.anchoredPosition = new Vector2(0, 44);
+        nextRT.sizeDelta = new Vector2(360, 58);
         var nextBtn = nextGO.AddComponent<Button>();
         nextBtn.targetGraphic = nextGO.GetComponent<Image>();
         var nextOutline = nextGO.AddComponent<Outline>();
-        nextOutline.effectColor = referenceGoldColor;
+        nextOutline.effectColor = new Color(1f, 1f, 1f, 0.35f);
         nextOutline.effectDistance = new Vector2(1f, -1f);
-        var nextText = CreateText(nextGO.transform, "Text", "NEXT", 20, FontStyle.Bold);
+        var nextText = CreateText(nextGO.transform, "Text", "이 재료로 선택하기", 32, FontStyle.Normal);
         var nextTextRT = nextText.GetComponent<RectTransform>();
         nextTextRT.anchorMin = Vector2.zero;
         nextTextRT.anchorMax = Vector2.one;
@@ -1319,7 +1409,6 @@ public class MaterialSelectController : MonoBehaviour
         selector.cursor = cursorRT;
         selector.cursorImage = cursorImg;
 
-        categoryTitleLabel = null;
         previewImage = null;
 
         ApplyGeneratedTextStyle(root.transform);
@@ -1370,6 +1459,59 @@ public class MaterialSelectController : MonoBehaviour
         t.horizontalOverflow = HorizontalWrapMode.Overflow;
         t.verticalOverflow = VerticalWrapMode.Overflow;
         return go;
+    }
+
+    private static string GetEnglishSubtitle(string optionName)
+    {
+        return optionName switch
+        {
+            "밤나무" => "Chestnut Tree",
+            "느티나무" => "Zelkova Tree",
+            "소나무" => "Pine Tree",
+            "연화문" => "Yeonhwamun\n(Lotus-patterned)",
+            "보상화문" => "Bosanghwamun",
+            "대원사 극락전" => "Daewonsa Geungnakjeon",
+            _ => ""
+        };
+    }
+
+    private void BuildFigmaTagPills(Transform root)
+    {
+        string[] tags = { "#민초의나무", "#반영구적보존", "#실용주의", "#병충해방지" };
+        float[] widths = { 154f, 190f, 142f, 154f };
+        float total = 0f;
+        for (int i = 0; i < widths.Length; i++) total += widths[i];
+        total += 44f * (widths.Length - 1);
+
+        float x = -total * 0.5f;
+        for (int i = 0; i < tags.Length; i++)
+        {
+            x += widths[i] * 0.5f;
+
+            GameObject pill = CreateUI($"TagPill_{i + 1}", root, Color.white);
+            RectTransform pillRT = pill.GetComponent<RectTransform>();
+            pillRT.anchorMin = new Vector2(0.5f, 0f);
+            pillRT.anchorMax = new Vector2(0.5f, 0f);
+            pillRT.pivot = new Vector2(0.5f, 0f);
+            pillRT.anchoredPosition = new Vector2(x, 196f);
+            pillRT.sizeDelta = new Vector2(widths[i], 42f);
+
+            Image pillImage = pill.GetComponent<Image>();
+            pillImage.sprite = CreateRoundedRectSprite(64, 28, Color.white);
+            pillImage.type = Image.Type.Sliced;
+            pillImage.raycastTarget = false;
+
+            Text label = CreateText(pill.transform, "Text", tags[i], 24, FontStyle.Normal).GetComponent<Text>();
+            RectTransform labelRT = label.GetComponent<RectTransform>();
+            labelRT.anchorMin = Vector2.zero;
+            labelRT.anchorMax = Vector2.one;
+            labelRT.offsetMin = Vector2.zero;
+            labelRT.offsetMax = Vector2.zero;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = new Color(0.07f, 0.07f, 0.07f, 1f);
+
+            x += widths[i] * 0.5f + 44f;
+        }
     }
 
     private void ApplyGeneratedTextStyle(Transform root)

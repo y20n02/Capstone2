@@ -31,6 +31,9 @@ namespace Hanok.Managers
         [Tooltip("留앹튂吏??깃났 ?꾩튂???ъ깮??癒쇱?/?뚰렪 ?뚰떚???꾨━??")]
         [SerializeField] private ParticleSystem hammerDustPrefab;
 
+        [Tooltip("ParticleSystem이 루트가 아닌 VFX 프리팹을 넣을 때 사용합니다. 예: HitEffect_B")]
+        [SerializeField] private GameObject hammerEffectPrefab;
+
         [Tooltip("留앹튂吏??깃났 ???ъ깮???寃⑹쓬 AudioSource.")]
         [SerializeField] private AudioSource hammerAudioSource;
 
@@ -124,6 +127,13 @@ namespace Hanok.Managers
 
         private void SpawnDustParticle(Vector3 position)
         {
+            if (hammerEffectPrefab != null)
+            {
+                GameObject effect = Instantiate(hammerEffectPrefab, position, Quaternion.identity);
+                Destroy(effect, 3f);
+                return;
+            }
+
             if (hammerDustPrefab == null) return;
 
             ParticleSystem dust = Instantiate(hammerDustPrefab, position, Quaternion.identity);
