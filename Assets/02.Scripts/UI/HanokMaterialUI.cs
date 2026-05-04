@@ -681,20 +681,5 @@ public class HanokMaterialUI : MonoBehaviour
         EditorUtility.SetDirty(gameObject);
     }
 
-    /// <summary>RectTransform 전용 GameObject 생성 헬퍼.</summary>
-    static RectTransform MakeRect(string name, Transform parent,
-        Vector2 anchorMin, Vector2 anchorMax,
-        Vector2 pivot, Vector2 anchoredPos, Vector2 sizeDelta)
-    {
-        var go = new GameObject(name);
-        go.transform.SetParent(parent, false);
-        var rt            = go.AddComponent<RectTransform>();
-        rt.anchorMin      = anchorMin;
-        rt.anchorMax      = anchorMax;
-        rt.pivot          = pivot;
-        rt.anchoredPosition = anchoredPos;
-        rt.sizeDelta      = sizeDelta;
-        return rt;
-    }
 #endif  // UNITY_EDITOR
 }
