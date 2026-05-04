@@ -1,0 +1,592 @@
+using UnityEngine;
+using Leap;
+using System.Collections;
+using System.Collections.Generic;
+
+/// <summary>
+/// Phase 5 (기둥 배치) 통합 컨트롤러.
+/// Com_pro의 HanokPillarManager + PillarHeightController를 Capstone2에 맞게 통합.
+///
+/// [흐��]
+///  ① 카메라 자동 이동 (CameraManager가 처리)
+///  ② 첫 기둥(___1)이 주초 위에서 둥둥 떠 있음
+///  ③ 오른손 Pinch로 잡고 양손 Y이동으로 길이 조절
+///     - 적정 범위 밖 → 빨간 피드백
+///     - 적정 범위 안 → 원래 색 복귀
+///  ④ 주초 근처에서 Pinch 해제 → 기둥 꽂힘 확정
+///  ⑤ 나머지 기둥들이 같은 길이로 착착착착 떨어져 꽂힘
+///  ⑥ 완료 → ScenarioManager.AdvancePhase()
+///
+/// [주의]
+///  hanok_final 모델은 메시 버텍스에 위치가 내장되어 있음.
+///  Renderer.bounds.center를 "원래 위치"로 사용한다.
+/// </summary>
+public class PillarPhaseController : MonoBehaviour
+{
+    // ── 오브젝트 참조 ─────────────────────────────────────────────
+    [Header("── 오브젝트 참조 ──")]
+    [Tooltip("기둥들의 부모 (hanok_final/기둥)")]
+    public Transform pillarGroup;
+
+    [Tooltip("주초들의 부모 (hanok_final/주초)")]
+    public Transform stoneGroup;
+
+    [Tooltip("사용자가 직접 배치할 첫 기둥 (비워두면 첫 자식)")]
+    public Transform firstPillar;
+
+    [Tooltip("첫 기둥이 꽂힐 목표 주초 (비워두면 첫 자식)")]
+    public Transform targetStone;
+
+    // ── 부유 설정 ─────────────────────────────────────────────────
+    [Header("── 부유 설정 ──")]
+    [Tooltip("주초 위로 띄울 높이 (m)")]
+    public float floatHeightOffset = 2.0f;
+
+    [Tooltip("둥둥 흔들림 크기 (m)")]
+    public float bobAmount = 0.03f;
+
+    [Tooltip("둥둥 흔들림 속도")]
+    public float bobSpeed = 1.8f;
+
+    // ── Pinch 설정 ────────────────────────────────────────────────
+    [Header("── Pinch 설정 ──")]
+    public float pinchThreshold = 0.85f;
+    [Tooltip("손 이동 → 기둥 이동 민감도 배수 (큰 모델일 때 키움)")]
+    public float positionMultiplier = 5f;
+
+    // ── 길이 조절 ─────────────────────────────────────────────────
+    [Header("── 길이 조절 (양손 핀치 + 거리) ──")]
+    [Tooltip("손 거리 변화 → 길이 변화 매핑 지수 (1=선형, <1=둔감, >1=민감)")]
+    public float scaleSensitivity = 0.7f;
+    [Tooltip("양손 최소 거리 (m, Leap 로컬). 너무 가까울 때 무시")]
+    public float minHandDist = 0.05f;
+
+    [Tooltip("최소 Y 스케일 (짧게)")]
+    public float minScaleY = 0.7f;
+
+    [Tooltip("최대 Y 스케일 (길게)")]
+    public float maxScaleY = 1.3f;
+
+    [Tooltip("적정 범위 최소 (이보다 짧으면 빨강)")]
+    public float validMinScaleY = 0.85f;
+
+    [Tooltip("적정 범위 최대 (이보다 길면 빨강)")]
+    public float validMaxScaleY = 1.15f;
+
+    // ── 스냅 설정 ─────────────────────────────────────────────────
+    [Header("── 스냅 설정 ──")]
+    public float snapRadius  = 5.0f;
+    public float snapYRadius = 3.0f;
+
+    // ── 낙하 애니메이션 ───────────────────────────────────────────
+    [Header("── 낙하 (착착착착) ──")]
+    public float dropStartHeight = 5.0f;
+    public float dropDuration    = 0.35f;
+    public float dropInterval    = 0.1f;
+    public float landBounce      = 0.08f;
+
+    [Header("── 완료 후 ──")]
+    public bool autoAdvanceOnComplete = true;
+    public float advanceDelay = 1.5f;
+
+    // ── Leap ──────────────────────────────────────────────────────
+    [Header("── Leap Motion ──")]
+    public LeapServiceProvider leapProvider;
+
+    // ── 내부 상태 ─────────────────────────────────────────────────
+    private enum Phase { Init, Floating, Holding, Placed, Cascading, Done }
+    private Phase _phase = Phase.Init;
+
+    private List<Transform> _pillars       = new List<Transform>();
+    private Vector3         _firstOriginalLocalPos;
+    private Vector3         _firstBoundsCenter;  // 메시 바운드 기준 원래 위치
+    private Vector3         _stoneBoundsCenter;  // 목표 주초 바운드 중심
+
+    private bool    _wasPinching;
+    private Vector3 _grabOffset;
+    private Vector3 _grabPalmStart;       // 잡는 순간 손 위치
+    private Vector3 _grabPillarStart;     // 잡는 순간 기둥 위치
+    private bool    _heldByLeft;          // 잡은 손 (true=왼손, false=오른손)
+
+    // 첫 기둥 색상 캐시 (높이 적정 범위 피드백용)
+    private Renderer _pillarRenderer;
+    private Material _pillarMat;
+    private string   _pillarColorProp;
+    private Color    _pillarOriginalColor;
+    private bool     _pillarColorCached;
+    private bool     _pillarShowingFail;
+
+    // 양손 핀치 + 거리 → Y 스케일
+    private bool  _twoHandTracking;
+    private float _twoHandStartDist;
+    private float _twoHandStartScaleY;
+
+    // 초석 글로우
+    private Coroutine       _glowRoutine;
+    private Renderer[]      _stoneRenderers;
+    private MaterialPropertyBlock _mpb;
+
+    // ──────────────────────────────────────────────────────────────
+
+    void Awake()
+    {
+        _mpb = new MaterialPropertyBlock();
+
+        if (leapProvider == null)
+            leapProvider = FindObjectOfType<LeapServiceProvider>();
+    }
+
+    void OnEnable()
+    {
+        _phase           = Phase.Init;
+        // 시작 시 핀치 상태로 가정 — 사용자가 직전 페이즈에서 핀치 자세였을 수 있으므로
+        // 한 번 손가락을 풀었다가 다시 핀치해야만 잡기 트리거됨 (자동 트리거 방지)
+        _wasPinching     = true;
+        _twoHandTracking = false;
+        InitPillarPhase();
+    }
+
+    void OnDisable()
+    {
+        StopAllCoroutines();
+        StopGlow();
+        RestorePillarColor();
+    }
+
+    /// <summary>동기식 초기화. OnEnable에서 즉시 실행.</summary>
+    void InitPillarPhase()
+    {
+        if (pillarGroup == null || stoneGroup == null)
+        {
+            Debug.LogError("[PillarPhase] pillarGroup 또는 stoneGroup 미할당!");
+            return;
+        }
+
+        // 기둥 수집
+        _pillars.Clear();
+        foreach (Transform child in pillarGroup)
+            _pillars.Add(child);
+
+        if (_pillars.Count == 0)
+        {
+            Debug.LogError("[PillarPhase] 기둥 자식 없음!");
+            return;
+        }
+
+        // 첫 기둥 설정
+        if (firstPillar == null) firstPillar = _pillars[0];
+        if (targetStone == null && stoneGroup.childCount > 0) targetStone = stoneGroup.GetChild(0);
+
+        // 주초 렌더러 수집
+        if (targetStone != null)
+        {
+            _stoneRenderers = targetStone.GetComponentsInChildren<Renderer>();
+            _stoneBoundsCenter = GetBoundsCenter(targetStone);
+        }
+
+        // 원래 위치 저장
+        _firstOriginalLocalPos = firstPillar.localPosition;
+        _firstBoundsCenter     = GetBoundsCenter(firstPillar);
+
+        // 모든 기둥 숨기기
+        foreach (var p in _pillars)
+            p.gameObject.SetActive(false);
+
+        // 첫 기둥만 위에 띄우기
+        firstPillar.gameObject.SetActive(true);
+        firstPillar.localPosition = _firstOriginalLocalPos + Vector3.up * floatHeightOffset;
+
+        _phase = Phase.Floating;
+        Debug.Log($"[PillarPhase] 시작! '{firstPillar.name}' 부유 중, 나머지 {_pillars.Count - 1}개 대기");
+    }
+
+    void Update()
+    {
+        if (leapProvider == null || _phase == Phase.Done || _phase == Phase.Init || _phase == Phase.Cascading)
+            return;
+
+        Frame frame = leapProvider.CurrentFrame;
+        if (frame == null) return;
+
+        Hand leftHand  = null;
+        Hand rightHand = null;
+        foreach (Hand h in frame.Hands)
+        {
+            if (h.IsLeft) leftHand = h;
+            else          rightHand = h;
+        }
+
+        switch (_phase)
+        {
+            case Phase.Floating:
+                UpdateFloating(leftHand, rightHand);
+                HandleTwoHandScale(leftHand, rightHand);
+                UpdateHeightFeedback();
+                break;
+
+            case Phase.Holding:
+                Hand heldHand  = _heldByLeft ? leftHand : rightHand;
+                Hand otherHand = _heldByLeft ? rightHand : leftHand;
+                bool otherPinch = otherHand != null && otherHand.PinchStrength >= pinchThreshold;
+                if (otherPinch)
+                {
+                    // 다른 손도 핀치 → 길이 조절 모드 (위치 이동 일시 정지)
+                    HandleTwoHandScale(leftHand, rightHand);
+                }
+                else
+                {
+                    // 한 손만 핀치 → 위치 이동 (또는 확정 체크)
+                    UpdateHolding(heldHand);
+                    _twoHandTracking = false;   // 양손 트래킹 리셋
+                }
+                UpdateHeightFeedback();
+                break;
+        }
+    }
+
+    // ── Floating ──────────────────────────────────────────────────
+
+    void UpdateFloating(Hand left, Hand right)
+    {
+        if (firstPillar == null) return;
+
+        // 둥둥 떠 있기
+        float bob = Mathf.Sin(Time.time * bobSpeed) * bobAmount;
+        firstPillar.localPosition = _firstOriginalLocalPos
+                                  + Vector3.up * (floatHeightOffset + bob);
+
+        bool leftPinch  = left  != null && left.PinchStrength  >= pinchThreshold;
+        bool rightPinch = right != null && right.PinchStrength >= pinchThreshold;
+
+        if (leftPinch && rightPinch)
+        {
+            // 양손 모두 핀치 → 길이 조절 모드 (HandleTwoHandScale 동작), 잡기 트리거 안 함
+            _wasPinching = true;   // 다음 프레임 한손 잡기 트리거 방지
+        }
+        else if ((leftPinch || rightPinch) && !_wasPinching)
+        {
+            // 한 손만 핀치 시작 → 잡기 트리거
+            _wasPinching = true;
+            _phase = Phase.Holding;
+            _heldByLeft = leftPinch;
+            Hand h = _heldByLeft ? left : right;
+            _grabPalmStart   = h.PalmPosition;
+            _grabPillarStart = firstPillar.position;
+            _grabOffset      = firstPillar.position - h.PalmPosition;  // 호환용
+
+            Debug.Log($"[PillarPhase] 기둥 잡음! ({(_heldByLeft ? "왼손" : "오른손")})");
+
+            // 초석 글로우 시작
+            if (_glowRoutine != null) StopCoroutine(_glowRoutine);
+            _glowRoutine = StartCoroutine(StoneGlowRoutine());
+        }
+        if (!leftPinch && !rightPinch) _wasPinching = false;
+    }
+
+    // ── Holding ───────────────────────────────────────────────────
+
+    void UpdateHolding(Hand hand)
+    {
+        if (hand == null) { ReturnToFloat(); return; }
+
+        bool pinching = hand.PinchStrength >= pinchThreshold;
+
+        // 잡는 순간 위치를 기준으로 손 이동량 × multiplier 적용 (큰 모델 대응)
+        Vector3 palmDelta = hand.PalmPosition - _grabPalmStart;
+        firstPillar.position = _grabPillarStart + palmDelta * positionMultiplier;
+
+        if (!pinching && _wasPinching)
+        {
+            _wasPinching = false;
+            bool inSnap = IsInSnapZone();
+
+            if (inSnap && IsHeightValid())
+            {
+                // 핀치 해제 + 주초 근처 + 적정 높이 → 정렬 + 확정
+                firstPillar.localPosition = _firstOriginalLocalPos;
+                _phase = Phase.Placed;
+                Debug.Log("[PillarPhase] 기둥 꽂힘! → 낙하 시작");
+                StopGlow();
+                StartCoroutine(PlaceBurstAndCascade());
+            }
+            else
+            {
+                if (!IsHeightValid()) Debug.Log("[PillarPhase] 높이 부적절 — 다시 조절하세요.");
+                else if (!inSnap)     Debug.Log("[PillarPhase] 주초에서 멀어요 — 더 가까이 가져가세요.");
+                ReturnToFloat();
+            }
+            return;
+        }
+        if (pinching) _wasPinching = true;
+    }
+
+    void ReturnToFloat()
+    {
+        _phase       = Phase.Floating;
+        _wasPinching = false;
+        StopGlow();
+    }
+
+    // ── 높이 피드백 ───────────────────────────────────────────────
+
+    // 색 우선순위: 부적정(빨강) > 잡힘(노랑) > 원래 색
+    private static readonly Color FailRed   = new Color(0.95f, 0.55f, 0.55f, 1f);
+    private static readonly Color HeldYellow = new Color(1f, 0.92f, 0.45f, 1f);
+    private Color _lastAppliedColor;
+    private bool _hasAppliedColor;
+
+    void UpdatePillarFeedback()
+    {
+        if (firstPillar == null) return;
+        if (!_pillarColorCached) CachePillarColor();
+        if (_pillarMat == null || _pillarColorProp == null) return;
+
+        Color target;
+        if (!IsHeightValid())          target = FailRed;
+        else if (_phase == Phase.Holding) target = HeldYellow;
+        else                            target = _pillarOriginalColor;
+
+        if (!_hasAppliedColor || target != _lastAppliedColor)
+        {
+            _pillarMat.SetColor(_pillarColorProp, target);
+            _lastAppliedColor = target;
+            _hasAppliedColor  = true;
+        }
+    }
+
+    // 호환 호출용 (기존 Update의 UpdateHeightFeedback 호출이 그대로 동작하게)
+    void UpdateHeightFeedback() => UpdatePillarFeedback();
+
+    void CachePillarColor()
+    {
+        if (firstPillar == null) return;
+        _pillarRenderer = firstPillar.GetComponentInChildren<Renderer>();
+        if (_pillarRenderer == null) { _pillarColorCached = true; return; }
+        _pillarMat = _pillarRenderer.material;
+        _pillarColorProp = _pillarMat.HasProperty("_BaseColor") ? "_BaseColor"
+                         : _pillarMat.HasProperty("_Color") ? "_Color" : null;
+        if (_pillarColorProp != null)
+            _pillarOriginalColor = _pillarMat.GetColor(_pillarColorProp);
+        _pillarColorCached = true;
+    }
+
+    void RestorePillarColor()
+    {
+        if (_pillarMat == null || _pillarColorProp == null) return;
+        _pillarMat.SetColor(_pillarColorProp, _pillarOriginalColor);
+        _pillarShowingFail = false;
+    }
+
+    bool IsHeightValid()
+    {
+        float scaleY = firstPillar.localScale.y;
+        return scaleY >= validMinScaleY && scaleY <= validMaxScaleY;
+    }
+
+    // ── 양손 Y이동 → 스케일 ──────────────────────────────────────
+
+    void HandleTwoHandScale(Hand left, Hand right)
+    {
+        if (left == null || right == null || firstPillar == null)
+        {
+            _twoHandTracking = false;
+            return;
+        }
+
+        // 양손 모두 핀치 상태일 때만 길이 조절 인식
+        bool leftPinch  = left.PinchStrength  >= pinchThreshold;
+        bool rightPinch = right.PinchStrength >= pinchThreshold;
+        if (!leftPinch || !rightPinch)
+        {
+            _twoHandTracking = false;
+            return;
+        }
+
+        float dist = Vector3.Distance(left.PalmPosition, right.PalmPosition);
+        if (dist < minHandDist) dist = minHandDist;
+
+        if (!_twoHandTracking)
+        {
+            _twoHandTracking    = true;
+            _twoHandStartDist   = dist;
+            _twoHandStartScaleY = firstPillar.localScale.y;
+            return;
+        }
+
+        // 손 거리 비율 → Y 스케일 비율 (sensitivity 지수 적용)
+        float ratio = dist / Mathf.Max(_twoHandStartDist, 0.0001f);
+        if (Mathf.Abs(scaleSensitivity - 1f) > 0.001f)
+            ratio = Mathf.Pow(ratio, scaleSensitivity);
+
+        float newY = Mathf.Clamp(_twoHandStartScaleY * ratio, minScaleY, maxScaleY);
+        Vector3 s = firstPillar.localScale;
+        firstPillar.localScale = new Vector3(s.x, newY, s.z);
+    }
+
+    // ── 스냅존 판정 ───────────────────────────────────────────────
+
+    bool IsInSnapZone()
+    {
+        if (targetStone == null || firstPillar == null) return false;
+
+        Vector3 pillarCenter = GetBoundsCenter(firstPillar);
+        float xzDist = Vector2.Distance(
+            new Vector2(pillarCenter.x, pillarCenter.z),
+            new Vector2(_stoneBoundsCenter.x, _stoneBoundsCenter.z));
+        float yDist = Mathf.Abs(pillarCenter.y - _firstBoundsCenter.y);
+
+        return xzDist < snapRadius && yDist < snapYRadius;
+    }
+
+    // ── 배치 확정 + 낙하 ─────────────────────────────────────────
+
+    IEnumerator PlaceBurstAndCascade()
+    {
+        // 초석 버스트 효과
+        if (_stoneRenderers != null && _stoneRenderers.Length > 0)
+        {
+            SetStoneColor(Color.white, Color.white * 2f);
+            yield return new WaitForSeconds(0.05f);
+
+            float elapsed = 0f;
+            while (elapsed < 0.25f)
+            {
+                elapsed += Time.deltaTime;
+                float t = elapsed / 0.25f;
+                Color c = Color.Lerp(new Color(1f, 0.95f, 0.4f), Color.white, t);
+                SetStoneColor(c, c * Mathf.Lerp(2f, 0f, t));
+                yield return null;
+            }
+            SetStoneColor(Color.white, Color.black);
+        }
+
+        // 기둥 꽂힘 피드백
+        var rend = firstPillar.GetComponentInChildren<Renderer>();
+        if (rend != null)
+            FeedbackManager.Instance?.Flash(rend, true);
+
+        yield return new WaitForSeconds(0.3f);
+
+        // 나머지 기둥 캐스케이드
+        _phase = Phase.Cascading;
+        float confirmedScaleY = firstPillar.localScale.y;
+
+        foreach (var p in _pillars)
+        {
+            if (p == firstPillar) continue;
+
+            // 같은 높이 적용
+            Vector3 s = p.localScale;
+            p.localScale = new Vector3(s.x, confirmedScaleY, s.z);
+
+            Vector3 originalLocal = p.localPosition;  // (0,0,0) 보통
+            p.gameObject.SetActive(true);
+            p.localPosition = originalLocal + Vector3.up * dropStartHeight;
+
+            StartCoroutine(DropOne(p, originalLocal));
+            yield return new WaitForSeconds(dropInterval);
+        }
+
+        yield return new WaitForSeconds(dropDuration + 0.5f);
+        _phase = Phase.Done;
+        Debug.Log("[PillarPhase] 모든 기둥 배치 완료!");
+
+        if (autoAdvanceOnComplete)
+        {
+            yield return new WaitForSeconds(advanceDelay);
+            if (ScenarioManager.Instance != null)
+                ScenarioManager.Instance.AdvancePhase();
+        }
+    }
+
+    IEnumerator DropOne(Transform pillar, Vector3 targetLocalPos)
+    {
+        Vector3 startLocal = pillar.localPosition;
+        float elapsed = 0f;
+
+        while (elapsed < dropDuration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.SmoothStep(0f, 1f, elapsed / dropDuration);
+            pillar.localPosition = Vector3.Lerp(startLocal, targetLocalPos, t);
+            yield return null;
+        }
+        pillar.localPosition = targetLocalPos;
+
+        // 착지 바운스
+        Vector3 bounceUp = targetLocalPos + Vector3.up * landBounce;
+        yield return LerpLocalPos(pillar, targetLocalPos, bounceUp, 0.05f);
+        yield return LerpLocalPos(pillar, bounceUp, targetLocalPos, 0.09f);
+        pillar.localPosition = targetLocalPos;
+    }
+
+    IEnumerator LerpLocalPos(Transform t, Vector3 from, Vector3 to, float dur)
+    {
+        float elapsed = 0f;
+        while (elapsed < dur)
+        {
+            elapsed += Time.deltaTime;
+            t.localPosition = Vector3.Lerp(from, to, Mathf.Clamp01(elapsed / dur));
+            yield return null;
+        }
+    }
+
+    // ── 초석 글로우 ───────────────────────────────────────────────
+
+    IEnumerator StoneGlowRoutine()
+    {
+        if (_stoneRenderers == null || _stoneRenderers.Length == 0) yield break;
+
+        while (true)
+        {
+            float t = (Mathf.Sin(Time.time * 3.5f) + 1f) * 0.5f;
+            Color c = Color.Lerp(Color.white, new Color(1f, 0.88f, 0.1f), t);
+            SetStoneColor(c, c * 0.9f);
+            yield return null;
+        }
+    }
+
+    void SetStoneColor(Color baseColor, Color emissionColor)
+    {
+        if (_stoneRenderers == null) return;
+        _mpb.SetColor("_BaseColor", baseColor);
+        _mpb.SetColor("_EmissionColor", emissionColor);
+        foreach (var r in _stoneRenderers)
+        {
+            if (r == null) continue;
+            r.material.EnableKeyword("_EMISSION");
+            r.SetPropertyBlock(_mpb);
+        }
+    }
+
+    void StopGlow()
+    {
+        if (_glowRoutine != null) { StopCoroutine(_glowRoutine); _glowRoutine = null; }
+        SetStoneColor(Color.white, Color.black);
+    }
+
+    // ── 헬퍼 ──────────────────────────────────────────────────────
+
+    Vector3 GetBoundsCenter(Transform t)
+    {
+        var renderers = t.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0) return t.position;
+
+        Bounds bounds = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            bounds.Encapsulate(renderers[i].bounds);
+        return bounds.center;
+    }
+
+#if UNITY_EDITOR
+    void OnDrawGizmosSelected()
+    {
+        if (targetStone != null)
+        {
+            Gizmos.color = Color.yellow;
+            var center = GetBoundsCenter(targetStone);
+            Gizmos.DrawWireSphere(center, snapRadius);
+        }
+    }
+#endif
+}

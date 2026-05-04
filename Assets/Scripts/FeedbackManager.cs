@@ -149,19 +149,28 @@ public class FeedbackManager : MonoBehaviour
 
     // ── 헬퍼 ──────────────────────────────────────────────────────
 
-    private static readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
+    private static MaterialPropertyBlock _mpb;
+
+    private static MaterialPropertyBlock MPB
+    {
+        get
+        {
+            if (_mpb == null) _mpb = new MaterialPropertyBlock();
+            return _mpb;
+        }
+    }
 
     private void SetColor(Renderer rend, Color color)
     {
-        _mpb.SetColor("_BaseColor", color);      // URP Lit
-        _mpb.SetColor("_EmissionColor", color * 0.15f); // 은은한 발광
-        rend.SetPropertyBlock(_mpb);
+        MPB.SetColor("_BaseColor", color);      // URP Lit
+        MPB.SetColor("_EmissionColor", color * 0.15f); // 은은한 발광
+        rend.SetPropertyBlock(MPB);
     }
 
     private Color GetColor(Renderer rend)
     {
-        rend.GetPropertyBlock(_mpb);
-        return _mpb.HasColor("_BaseColor") ? _mpb.GetColor("_BaseColor") : Color.white;
+        rend.GetPropertyBlock(MPB);
+        return MPB.HasColor("_BaseColor") ? MPB.GetColor("_BaseColor") : Color.white;
     }
 
     public Color StateToColor(FeedbackState state) => state switch
