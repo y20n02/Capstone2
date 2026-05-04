@@ -36,7 +36,6 @@ public class CameraAutoWireEditor : Editor
         (ScenarioManager.ScenarioPhase.Intro,            "VC_Intro"),
         (ScenarioManager.ScenarioPhase.Prologue,         "VC_Intro"),
         (ScenarioManager.ScenarioPhase.MaterialSelect,   "VC_Material"),
-        (ScenarioManager.ScenarioPhase.Adaptation,       "VC_Material"),
         (ScenarioManager.ScenarioPhase.Floor,            "VC_Foundation_Top"),
         (ScenarioManager.ScenarioPhase.Pillar,           "VC_Pillar_Low"),
         (ScenarioManager.ScenarioPhase.Bracket,          "VC_Assembly_Side"),
