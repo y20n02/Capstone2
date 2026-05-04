@@ -19,9 +19,6 @@ public class IntroHandDetectTrigger : MonoBehaviour
     [Tooltip("손이 중간에 사라지면 타이머 리셋")]
     public bool resetOnHandLost = true;
 
-    [Tooltip("완료 시 자동으로 AdvancePhase 호출 (false면 외부 스크립트가 처리)")]
-    public bool autoAdvancePhase = false;
-
     [Header("이벤트")]
     [Tooltip("손이 처음 감지되어 스캔이 시작될 때 1회 호출 (스캔 이펙트 ON)")]
     public UnityEvent onScanStart;
@@ -75,13 +72,10 @@ public class IntroHandDetectTrigger : MonoBehaviour
                 completed = true;
                 onScanComplete?.Invoke();
 
-                if (autoAdvancePhase)
-                {
-                    if (ScenarioManager.Instance != null)
-                        ScenarioManager.Instance.AdvancePhase();
-                    else
-                        Debug.LogWarning("[IntroHandDetectTrigger] ScenarioManager.Instance 없음");
-                }
+                if (ScenarioManager.Instance != null)
+                    ScenarioManager.Instance.AdvancePhase();
+                else
+                    Debug.LogWarning("[IntroHandDetectTrigger] ScenarioManager.Instance 없음");
             }
         }
         else

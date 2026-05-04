@@ -1,87 +1,84 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 using Hanok.Camera;
-using Hanok.Interaction;
 using Unity.Cinemachine;
 
 /// <summary>
-/// Phase 4: 湲곕떒 ?앹꽦 諛?怨좎젙 (移대찓??遺꾪븷 踰꾩쟾)
+/// Phase 4: 기단 생성 및 고정 (카메라 분할 버전)
 ///
 /// Flow:
-///   Step 1. HeightSizing  ??Cam_Floor_Side    ??Y ?ㅼ???議곗젅 (?먮컮?????꾨옒)
-///   Step 2. WidthSizing   ??Cam_Floor_Top     ??XZ ?ㅼ???議곗젅 (?묒넀 二쇰㉨/?닿린)
-///   Step 3. ChusokPlacement ??Cam_Floor_Chusok ??二쇱때???먮룞 諛곗튂 ??Phase 5
+///   Step 1. HeightSizing  — Cam_Floor_Side    — Y 스케일 조절 (손바닥 위/아래)
+///   Step 2. WidthSizing   — Cam_Floor_Top     — XZ 스케일 조절 (양손 주먹/펴기)
+///   Step 3. ChusokPlacement — Cam_Floor_Chusok — 주춧돌 자동 배치 → Phase 5
 ///
-/// 媛?Step留덈떎 ????二쇰㉨ 3? ?곗냽 ???ㅼ쓬 Step + 移대찓???꾪솚.
-/// 紐⑺몴 ?ш린 洹쇱쿂硫?highlightRenderer媛 ?몃??됱쑝濡?蹂??(泥댄뿕 媛?대뱶).
+/// 각 Step마다 한 손 주먹 3타 연속 → 다음 Step + 카메라 전환.
+/// 목표 크기 근처면 highlightRenderer가 노란색으로 변함 (체험 가이드).
 ///
-/// ?먯씠 Main Camera???먯떇???뚮룄 ?쒖뒪泥섍? ?뺥솗???몄떇?섎룄濡?Leap-濡쒖뺄
-/// 怨듦컙?먯꽌 PalmNormal/PalmVelocity瑜??먯젙?쒕떎.
+/// 손이 Main Camera의 자식일 때도 제스처가 정확히 인식되도록 Leap-로컬
+/// 공간에서 PalmNormal/PalmVelocity를 판정한다.
 /// </summary>
 public class FloorController : MonoBehaviour
 {
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
     // Enums
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
 
     public enum Step { HeightSizing, WidthSizing, ChusokPlacement, Done }
 
     private enum XZGestureType { None, Fist, Open }
     private enum YGestureType { None, Down, Up }
 
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
     // Inspector
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
 
     [Header("Leap")]
     [SerializeField] private LeapProvider leapProvider;
-    [Tooltip("???⑤┝ 蹂닿컙 (One Euro Filter). 鍮꾩슦硫??먮룞 ?먯깋?섎ŉ, ?놁쑝硫?raw ?곗씠???ъ슜.")]
-    public HandSmoother handSmoother;
 
-    [Header("湲곕떒")]
-    [Tooltip("Inspector field.")]
+    [Header("기단")]
+    [Tooltip("기단_Anchor Transform — 실제 이동/스케일 대상")]
     public Transform floorAnchor;
 
-    [Header("移대찓??(Cinemachine VCam ?대쫫)")]
+    [Header("카메라 (Cinemachine VCam 이름)")]
     public string heightCameraName = "Cam_Floor_Side";
     public string widthCameraName  = "Cam_Floor_Top";
     public string chusokCameraName = "Cam_Floor_Chusok";
-    [Tooltip("鍮꾩슦硫??고??꾩뿉 FindAnyObjectByType<CameraManager>()濡??먮룞 ?먯깋")]
+    [Tooltip("비우면 런타임에 FindAnyObjectByType<CameraManager>()로 자동 탐색")]
     public CameraManager cameraManager;
 
-    [Header("紐⑺몴 ?ш린 (?몃????섏씠?쇱씠???먯젙)")]
-    [Tooltip("紐⑺몴 Y ?ㅼ???(??媛?짹ySnapTolerance 踰붿쐞???ㅼ뼱?ㅻ㈃ ?섏씠?쇱씠??")]
+    [Header("목표 크기 (노란색 하이라이트 판정)")]
+    [Tooltip("목표 Y 스케일 (이 값 ±ySnapTolerance 범위에 들어오면 하이라이트)")]
     public float targetYScale = 1f;
     public float ySnapTolerance = 0.15f;
-    [Tooltip("紐⑺몴 X/Z ?ㅼ?????鍮꾩쑉 怨좎젙 紐⑤뱶?먯꽑 X留??곗엫")]
+    [Tooltip("목표 X/Z 스케일 — 비율 고정 모드에선 X만 쓰임")]
     public Vector2 targetXZScale = new Vector2(1f, 1f);
     public float xzSnapTolerance = 0.2f;
 
-    [Header("Inspector")]
-    [Tooltip("紐⑺몴 ?ш린 洹쇱쿂?????됱씠 諛붾?Renderer (湲곕떒 硫붿돩)")]
+    [Header("목표 근접 하이라이트")]
+    [Tooltip("목표 크기 근처일 때 색이 바뀔 Renderer (기단 메쉬)")]
     public Renderer highlightRenderer;
     public Color highlightColor = new Color(1f, 0.9f, 0.3f, 1f);
 
-    [Header("?ш린 ?덈Т ?묒쓬 (Fix 嫄곕?)")]
-    [Tooltip("XZ ?ㅼ???以??섎굹?쇰룄 ??媛?誘몃쭔?대㈃ 鍮④컺寃??쒖떆?섍퀬 留앹튂吏?Fix瑜?嫄곕?")]
+    [Header("크기 너무 작음 (Fix 거부)")]
+    [Tooltip("XZ 스케일 중 하나라도 이 값 미만이면 빨갛게 표시하고 망치질 Fix를 거부")]
     public float minFixableXZScale = 0.5f;
     public float maxFixableXZScale = 1.3f;
     public float minFixableYScale = 0.1f;
     public float maxFixableYScale = 2f;
-    [Tooltip("Inspector field.")]
+    [Tooltip("너무 작을 때 하이라이트 색")]
     public Color tooSmallColor = new Color(1f, 0.25f, 0.25f, 1f);
 
-    [Header("Inspector")]
-    [Tooltip("珥덉꽍 0~13 ?쒖꽌?濡?(14媛?")]
+    [Header("주춧돌")]
+    [Tooltip("초석 0~13 순서대로 (14개)")]
     public Transform[] chusokList;
-    [Tooltip("4移맡?移?洹몃━??(col=5, row=3)")]
+    [Tooltip("4칸×2칸 그리드 (col=5, row=3)")]
     public int gridCol = 5;
     public int gridRow = 3;
-    [Tooltip("二쇱때??諛곗튂 媛꾧꺽 (珥?")]
+    [Tooltip("주춧돌 배치 간격 (초)")]
     public float chusokDelay = 0.07f;
     [Tooltip("Extra Y offset applied after aligning the stone bottom to the floor top (m)")]
     public float chusokSurfaceOffset = 0f;
@@ -116,13 +113,13 @@ public class FloorController : MonoBehaviour
     [Tooltip("How long the impact pop scale lasts (sec)")]
     public float chusokImpactScaleDuration = 0.1f;
 
-    [Header("?ㅼ????쒗븳")]
+    [Header("스케일 제한")]
     public Vector3 minScale = new Vector3(0.5f, 0.5f, 0.5f);
     public Vector3 maxScale = new Vector3(3f, 2f, 3f);
-    [Tooltip("maxScale ?鍮???鍮꾩쑉 ?댁긽?대㈃ 寃쎄퀬")]
+    [Tooltip("maxScale 대비 이 비율 이상이면 경고")]
     [Range(0.7f, 1f)] public float warningRatio = 0.85f;
 
-    [Header("?ㅼ????띾룄")]
+    [Header("스케일 속도")]
     public float scaleXZSpeed = 1.2f;
     public float scaleYSpeed  = 1.5f;
     public float scaleLerpSpeed = 10f;
@@ -130,81 +127,73 @@ public class FloorController : MonoBehaviour
     public float minXZScaleStep = 0.025f;
     public float scaleXZLerpSpeed = 18f;
 
-    [Header("Inspector")]
+    [Header("제스처 임계값")]
     [Range(0f, 1f)] public float fistThreshold = 0.65f;
     [Range(0f, 1f)] public float openThreshold = 0.25f;
-    [Tooltip("?먮컮???먮벑 諛⑺뼢 ?먯젙: PalmNormal.y ?덈뙎媛믪씠 ???댁긽?대㈃ Up/Down?쇰줈 ?몄떇 (Leap-濡쒖뺄)")]
+    [Tooltip("손바닥/손등 방향 판정: PalmNormal.y 절댓값이 이 이상이면 Up/Down으로 인식 (Leap-로컬)")]
     [Range(0f, 1f)] public float palmOrientThreshold = 0.5f;
-    [Tooltip("?쒖뒪泥섎? '?쒕룄?덈떎'怨??몄젙?섎뒗 理쒖냼 ???대룞??m)")]
+    [Tooltip("제스처를 '시도했다'고 인정하는 최소 손 이동량(m)")]
     public float minTrialDelta = 0.005f;
 
-    [Header("留앹튂吏?(????二쇰㉨ 3?)")]
-    [Tooltip("?섎몢瑜닿린濡??몄젙?섎뒗 理쒖냼 ?섑뼢 ?띾룄 (m/s, Leap-濡쒖뺄)")]
+    [Header("망치질 (한 손 주먹 3타)")]
+    [Tooltip("휘두르기로 인정하는 최소 하향 속도 (m/s, Leap-로컬)")]
     public float hammerVelocity = 1.5f;
-    [Tooltip("?寃??잛닔媛 ??媛??댁긽?대㈃ Fix ?몄떇")]
+    [Tooltip("타격 횟수가 이 값 이상이면 Fix 인식")]
     public int hammerHitCount = 3;
-    [Tooltip("hammerHitCount ?瑜????쒓컙(珥? ?덉뿉 ?댁빞 ?몄떇")]
+    [Tooltip("hammerHitCount 타를 이 시간(초) 안에 해야 인식")]
     public float hammerTimeWindow = 2.0f;
     public float hammerCooldown = 1.0f;
 
-    [Header("Inspector")]
-    [Tooltip("?ㅼ???寃쎄퀬 ??耳쒖쭏 ?ㅻ툕?앺듃 (Warning_Outline ??. Fix 嫄곕? ?곹깭?먯꽌 ?됱씠 鍮④컺寃?源쒕묀??")]
+    [Header("경고 비주얼")]
+    [Tooltip("스케일 경고 시 켜질 오브젝트 (빨간 테두리 등)")]
     public GameObject warningObject;
-    [Tooltip("warningObject ?덉뿉???됱쓣 蹂寃쏀븷 Renderer (鍮꾩슦硫??먯떇??泥?Renderer ?먮룞 ?ъ슜)")]
-    public Renderer warningOutlineRenderer;
-    [Tooltip("Fix 嫄곕? ?곹깭?먯꽌 源쒕묀??諛앹? 鍮④컯")]
-    public Color warningBlinkBright = new Color(1f, 0.15f, 0.15f, 1f);
-    [Tooltip("Fix 嫄곕? ?곹깭?먯꽌 源쒕묀???대몢??鍮④컯")]
-    public Color warningBlinkDim    = new Color(0.45f, 0f, 0f, 1f);
-    [Tooltip("Inspector field.")]
-    public float warningBlinkSpeed = 4f;
     [Range(0f, 0.5f)] public float warningBuffer = 0.2f;
 
-    [Header("媛?대뱶 UI")]
+    [Header("가이드 UI")]
     public GameObject guideScaleXZ;
     public GameObject guideScaleY;
     public GameObject guideHammer;
     public GameObject guideDone;
     public float guideDisplayTime = 3f;
 
-    [Header("Inspector")]
-    [Tooltip("Inspector field.")]
+    [Header("이펙트")]
+    [Tooltip("기단 크기 Fix / 주춧돌 배치 직후 재생할 파티클/이펙트 프리팹")]
     public GameObject placeFX;
 
-    [Header("Inspector")]
+    [Header("이벤트")]
     public UnityEvent onHeightFixed;
     public UnityEvent onWidthFixed;
     public UnityEvent onChusokDone;
 
-    [Header("Inspector")]
+    [Header("디버그")]
     public bool logTransitions = true;
 
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
     // Runtime
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
 
     public Step CurrentStep { get; private set; } = Step.HeightSizing;
 
-    // Y ?ㅼ???
+    // Y 스케일
     private bool _inYGesture;
     private YGestureType _yGestureType;
     private float _lastAvgY;
 
-    // XZ ?ㅼ???
+    // XZ 스케일
     private bool _inXZGesture;
     private XZGestureType _xzGestureType;
     private float _lastHandDist;
-    private float _xzRatio; // 珥덇린 X:Z 鍮꾩쑉
+    private float _xzRatio; // 초기 X:Z 비율
 
-    // 留앹튂
+    // 망치
     private float _nextHammerTime;
     private bool _wasHammerDown;
     private readonly List<float> _hammerHitTimes = new List<float>();
 
-    // 媛?대뱶 UI (??踰??쒖떆??寃?異붿쟻)
+    // 가이드 UI (한 번 표시된 것 추적)
     private readonly HashSet<GameObject> _shownGuides = new HashSet<GameObject>();
 
-    // ?섏씠?쇱씠???곹깭
+    // 하이라이트 상태
     private Color _origHighlightColor;
     private bool _highlightCached;
     private bool _isHighlightOn;
@@ -214,11 +203,6 @@ public class FloorController : MonoBehaviour
     private readonly List<string> _highlightColorProperties = new List<string>();
     private readonly List<Vector2> _chusokBaseXZ = new List<Vector2>();
     private bool _chusokBaseXZCached;
-
-    // 寃쎄퀬 ?뚮몢由?癒명떚由ъ뼹 罹먯떆
-    private Material[] _warningMats;
-    private string[]   _warningColorProps;
-    private bool _warningCached;
 
     private readonly struct FloorCameraPose
     {
@@ -241,9 +225,9 @@ public class FloorController : MonoBehaviour
     private static readonly FloorCameraPose DefaultChusokCameraPose =
         new FloorCameraPose(new Vector3(1.9f, 7.8f, -25.1f), new Quaternion(0.109371714f, 0f, 0f, 0.9940009f));
 
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
     // Unity Lifecycle
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
 
     private void Awake()
     {
@@ -251,8 +235,6 @@ public class FloorController : MonoBehaviour
             leapProvider = FindAnyObjectByType<LeapProvider>();
         if (cameraManager == null)
             cameraManager = FindAnyObjectByType<CameraManager>();
-        if (handSmoother == null)
-            handSmoother = HandSmoother.GetOrCreate();
 
         NormalizeChusokReferences();
         CacheChusokBaseXZ();
@@ -288,16 +270,12 @@ public class FloorController : MonoBehaviour
         if (CurrentStep == Step.Done || CurrentStep == Step.ChusokPlacement) return;
 
         Frame frame = leapProvider.CurrentFrame;
-        Hand rawLeft = null, rawRight = null;
+        Hand left = null, right = null;
         foreach (var h in frame.Hands)
         {
-            if (h.IsLeft) rawLeft = h;
-            else rawRight = h;
+            if (h.IsLeft) left = h;
+            else right = h;
         }
-
-        // raw Hand ??SmoothedHand (One Euro Filter). HandSmoother ?놁쑝硫?raw 洹몃?濡??⑥뒪?ㅻ（.
-        SmoothedHand left  = handSmoother != null ? handSmoother.Smooth(rawLeft)  : RawPassthrough(rawLeft);
-        SmoothedHand right = handSmoother != null ? handSmoother.Smooth(rawRight) : RawPassthrough(rawRight);
 
         switch (CurrentStep)
         {
@@ -319,44 +297,26 @@ public class FloorController : MonoBehaviour
         UpdateWarning();
     }
 
-    /// <summary>HandSmoother媛 ?놁쓣 ??raw ?곗씠?곕? 洹몃?濡?SmoothedHand 紐⑥뼇?쇰줈 媛먯떬??</summary>
-    private static SmoothedHand RawPassthrough(Hand hand)
-    {
-        SmoothedHand result = default;
-        if (hand == null) return result;
-        result.IsValid          = true;
-        result.IsLeft           = hand.IsLeft;
-        result.Confidence       = hand.Confidence;
-        result.PalmPosition     = hand.PalmPosition;
-        result.PalmNormal       = hand.PalmNormal;
-        result.PalmVelocity     = hand.PalmVelocity;
-        result.PinchStrength    = hand.PinchStrength;
-        result.GrabStrength     = hand.GrabStrength;
-        result.ThumbTipPosition = hand.Thumb.TipPosition;
-        result.IndexTipPosition = hand.Index.TipPosition;
-        return result;
-    }
+    // ─────────────────────────────────────────────────
+    // Step 1: Height (Y 스케일)
+    // ─────────────────────────────────────────────────
 
-    // ?????????????????????????????????????????????????
-    // Step 1: Height (Y ?ㅼ???
-    // ?????????????????????????????????????????????????
-
-    private void TickHeightSizing(SmoothedHand left, SmoothedHand right)
+    private void TickHeightSizing(Hand left, Hand right)
     {
-        if (!left.IsValid || !right.IsValid)
+        if (left == null || right == null)
         {
             _inYGesture = false;
             _yGestureType = YGestureType.None;
             return;
         }
 
-        // Leap-濡쒖뺄 怨듦컙?먯꽌 PalmNormal Y ?먯젙
+        // Leap-로컬 공간에서 PalmNormal Y 판정
         Vector3 lNormL = LocalDir(left.PalmNormal);
         Vector3 rNormL = LocalDir(right.PalmNormal);
         bool bothPalmDown = lNormL.y < -palmOrientThreshold && rNormL.y < -palmOrientThreshold;
         bool bothPalmUp   = lNormL.y >  palmOrientThreshold && rNormL.y >  palmOrientThreshold;
 
-        // Leap-濡쒖뺄 怨듦컙?먯꽌 ???꾩튂??Y ?됯퇏
+        // Leap-로컬 공간에서 손 위치의 Y 평균
         float lLy = LocalPoint(left.PalmPosition).y;
         float rLy = LocalPoint(right.PalmPosition).y;
         float avgY = (lLy + rLy) * 0.5f;
@@ -402,7 +362,7 @@ public class FloorController : MonoBehaviour
         }
 
         if (logTransitions)
-            Debug.Log("[FloorController] Height Fix ??WidthSizing ?꾪솚");
+            Debug.Log("[FloorController] Height Fix → WidthSizing 전환");
 
         CurrentStep = Step.WidthSizing;
         _nextHammerTime = Time.time + hammerCooldown;
@@ -416,13 +376,13 @@ public class FloorController : MonoBehaviour
         RefreshGuides();
     }
 
-    // ?????????????????????????????????????????????????
-    // Step 2: Width (XZ ?ㅼ???
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // Step 2: Width (XZ 스케일)
+    // ─────────────────────────────────────────────────
 
-    private void TickWidthSizing(SmoothedHand left, SmoothedHand right)
+    private void TickWidthSizing(Hand left, Hand right)
     {
-        if (!left.IsValid || !right.IsValid)
+        if (left == null || right == null)
         {
             _inXZGesture = false;
             _xzGestureType = XZGestureType.None;
@@ -434,7 +394,7 @@ public class FloorController : MonoBehaviour
         bool leftOpen  = left.GrabStrength  <= openThreshold;
         bool rightOpen = right.GrabStrength <= openThreshold;
 
-        // Leap-濡쒖뺄 怨듦컙???섑룊 嫄곕━ (Leap X쨌Z ?됰㈃)
+        // Leap-로컬 공간의 수평 거리 (Leap X·Z 평면)
         Vector3 lPosL = LocalPoint(left.PalmPosition);
         Vector3 rPosL = LocalPoint(right.PalmPosition);
         float horizDist = Vector2.Distance(new Vector2(lPosL.x, lPosL.z), new Vector2(rPosL.x, rPosL.z));
@@ -469,13 +429,13 @@ public class FloorController : MonoBehaviour
 
     private void FixWidth()
     {
-        // ?ш린媛 ?덈Т ?묒쑝硫?Fix 嫄곕?
+        // 크기가 너무 작으면 Fix 거부
         if (IsXZFixBlocked())
         {
             if (logTransitions)
             {
                 Vector3 s = floorAnchor.localScale;
-                Debug.Log($"[FloorController] XZ ?ㅼ????덈Т ?묒쓬 (x={s.x:F2}, z={s.z:F2}, min={minFixableXZScale}) ??Fix 嫄곕?");
+                Debug.Log($"[FloorController] XZ 스케일 너무 작음 (x={s.x:F2}, z={s.z:F2}, min={minFixableXZScale}) — Fix 거부");
             }
             _nextHammerTime = Time.time + hammerCooldown;
             _hammerHitTimes.Clear();
@@ -484,7 +444,7 @@ public class FloorController : MonoBehaviour
         }
 
         if (logTransitions)
-            Debug.Log("[FloorController] Width Fix ??ChusokPlacement ?꾪솚");
+            Debug.Log("[FloorController] Width Fix → ChusokPlacement 전환");
 
         CurrentStep = Step.ChusokPlacement;
         _nextHammerTime = Time.time + hammerCooldown;
@@ -501,9 +461,9 @@ public class FloorController : MonoBehaviour
         StartCoroutine(PlaceChusok());
     }
 
-    // ?????????????????????????????????????????????????
-    // Step 3: 二쇱때???먮룞 諛곗튂
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // Step 3: 주춧돌 자동 배치
+    // ─────────────────────────────────────────────────
 
     private IEnumerator PlaceChusok()
     {
@@ -524,7 +484,7 @@ public class FloorController : MonoBehaviour
         }
 
         if (logTransitions)
-            Debug.Log($"[FloorController] 二쇱때??諛곗튂 ?쒖옉 ({validCount}媛? delay={chusokDelay:F2}, drop={chusokDropDuration:F2})");
+            Debug.Log($"[FloorController] 주춧돌 배치 시작 ({validCount}개, delay={chusokDelay:F2}, drop={chusokDropDuration:F2})");
 
         float dropInterval = Mathf.Max(chusokDelay, minVisibleChusokDelay);
         float dropDuration = Mathf.Max(chusokDropDuration, minVisibleChusokDropDuration);
@@ -570,10 +530,10 @@ public class FloorController : MonoBehaviour
         RefreshGuides();
         ScenarioManager.Instance?.AdvancePhase();
         if (logTransitions)
-            Debug.Log("[FloorController] 湲곕떒 ?꾨즺 ??Phase 5 (湲곕뫁)");
+            Debug.Log("[FloorController] 기단 완료 → Phase 5 (기둥)");
     }
 
-    /// <summary>湲곕떒 Bounds 湲곗??쇰줈 ?멸낸 gridCol횞gridRow ?꾩튂 怨꾩궛 (14媛?</summary>
+    /// <summary>기단 Bounds 기준으로 외곽 gridCol×gridRow 위치 계산 (14개)</summary>
     private List<Vector3> CalcChusokPositions()
     {
         CacheChusokBaseXZ();
@@ -617,10 +577,10 @@ public class FloorController : MonoBehaviour
         Transform current = chusok;
         while (current != null)
         {
-            if (current.name.StartsWith("珥덉꽍", StringComparison.Ordinal))
+            if (current.name.StartsWith("초석", StringComparison.Ordinal))
                 namedCandidate = current;
 
-            if (current.parent != null && current.parent.name.Contains("Chusok", StringComparison.Ordinal))
+            if (current.parent != null && string.Equals(current.parent.name, "주춧돌", StringComparison.Ordinal))
                 return current;
 
             current = current.parent;
@@ -788,30 +748,31 @@ public class FloorController : MonoBehaviour
         chusok.localScale = baseScale;
     }
 
-    // ?????????????????????????????????????????????????
-    // 留앹튂 媛먯? (怨듯넻)
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // 망치 감지 (공통)
+    // ─────────────────────────────────────────────────
 
-    private void TickHammer(SmoothedHand left, SmoothedHand right, System.Action onHammerFixed)
+    private void TickHammer(Hand left, Hand right, System.Action onHammerFixed)
     {
-        // ?묒넀 ??蹂댁씠硫?留앹튂 移댁슫??由ъ뀑 (?ш린 議곗젅 以?
-        if (left.IsValid && right.IsValid)
+        // 양손 다 보이면 망치 카운트 리셋 (크기 조절 중)
+        bool leftVis = left != null;
+        bool rightVis = right != null;
+        if (leftVis && rightVis)
         {
             _hammerHitTimes.Clear();
             _wasHammerDown = false;
             return;
         }
 
-        // ???먮쭔 蹂댁씠??寃쎌슦留?留앹튂 ?꾨낫
-        SmoothedHand hand = left.IsValid ? left : right;
-        if (!hand.IsValid) return;
+        Hand hand = left ?? right;
+        if (hand == null) return;
 
         if (DetectHammer(hand)) onHammerFixed?.Invoke();
     }
 
-    private bool DetectHammer(SmoothedHand hand)
+    private bool DetectHammer(Hand hand)
     {
-        if (!hand.IsValid || Time.time < _nextHammerTime) return false;
+        if (hand == null || Time.time < _nextHammerTime) return false;
 
         if (hand.GrabStrength < fistThreshold)
         {
@@ -819,7 +780,7 @@ public class FloorController : MonoBehaviour
             return false;
         }
 
-        // Leap-濡쒖뺄 怨듦컙???꾨옒 諛⑺뼢 ?띾룄 (?꾪꽣留곷맂 ?꾩튂 湲곕컲)
+        // Leap-로컬 공간의 아래 방향 속도
         Vector3 velLocal = LocalDir(hand.PalmVelocity);
         bool striking = velLocal.y < -hammerVelocity;
         bool edgeTrigger = striking && !_wasHammerDown;
@@ -832,7 +793,7 @@ public class FloorController : MonoBehaviour
             _hammerHitTimes.RemoveAll(t => now - t > hammerTimeWindow);
 
             if (logTransitions)
-                Debug.Log($"[FloorController] 留앹튂 ?寃?{_hammerHitTimes.Count}/{hammerHitCount}");
+                Debug.Log($"[FloorController] 망치 타격 {_hammerHitTimes.Count}/{hammerHitCount}");
 
             if (_hammerHitTimes.Count >= hammerHitCount)
             {
@@ -845,9 +806,9 @@ public class FloorController : MonoBehaviour
         return false;
     }
 
-    // ?????????????????????????????????????????????????
-    // ?ㅼ????곸슜
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // 스케일 적용
+    // ─────────────────────────────────────────────────
 
     private void ApplyScaleXZ(float delta)
     {
@@ -880,9 +841,9 @@ public class FloorController : MonoBehaviour
         floorAnchor.localScale = s;
     }
 
-    // ?????????????????????????????????????????????????
-    // 紐⑺몴 ?ш린 ?먯젙 + ?섏씠?쇱씠??
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // 목표 크기 판정 + 하이라이트
+    // ─────────────────────────────────────────────────
 
     private bool CheckYInTarget()
     {
@@ -964,7 +925,7 @@ public class FloorController : MonoBehaviour
         ApplyHighlightColor();
     }
 
-    /// <summary>?몃?/?대??먯꽌 ?섏씠?쇱씠?몃? 媛뺤젣濡?爰쇱빞 ?????ъ슜 (Fix/OnEnable ??.</summary>
+    /// <summary>외부/내부에서 하이라이트를 강제로 꺼야 할 때 사용 (Fix/OnEnable 등).</summary>
     private void SetHighlight(bool on)
     {
         if (!_isHighlightOn) return;
@@ -973,8 +934,8 @@ public class FloorController : MonoBehaviour
     }
 
     /// <summary>
-    /// ?꾩옱 ?곹깭 議고빀(TooSmall / Target / Normal)??留욎떠 ?섏씠?쇱씠???됱쓣 ?곸슜?쒕떎.
-    /// ?곗꽑?쒖쐞: TooSmall(鍮④컯) &gt; Target(?몃옉) &gt; Normal(?먮낯).
+    /// 현재 상태 조합(TooSmall / Target / Normal)에 맞춰 하이라이트 색을 적용한다.
+    /// 우선순위: TooSmall(빨강) &gt; Target(노랑) &gt; Normal(원본).
     /// </summary>
     private void ApplyHighlightColor()
     {
@@ -994,15 +955,21 @@ public class FloorController : MonoBehaviour
         }
     }
 
-    // ?????????????????????????????????????????????????
-    // 寃쎄퀬 鍮꾩＜??
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // 경고 비주얼
+    // ─────────────────────────────────────────────────
 
     private void UpdateWarning()
     {
         if (warningObject == null || floorAnchor == null) return;
 
         if (CurrentStep == Step.ChusokPlacement || CurrentStep == Step.Done)
+        {
+            warningObject.SetActive(false);
+            return;
+        }
+
+        if (_isTooSmallOn)
         {
             warningObject.SetActive(false);
             return;
@@ -1018,66 +985,7 @@ public class FloorController : MonoBehaviour
                       || s.y <= minScale.y * (1f + warningBuffer)
                       || s.z <= minScale.z * (1f + warningBuffer);
 
-        // _isTooSmallOn = Fix 嫄곕? ?꾧퀎媛?誘몃쭔 (XZ < minFixableXZScale ??
-        bool show = _isTooSmallOn || warnBig || warnSmall;
-        warningObject.SetActive(show);
-
-        if (show) ApplyWarningBlink();
-    }
-
-    /// <summary>warningObject??Renderer 癒명떚由ъ뼹 ?됱쓣 鍮④컙?됱쑝濡?源쒕묀?닿쾶 ?쒕떎.</summary>
-    private void ApplyWarningBlink()
-    {
-        CacheWarningMaterials();
-        if (_warningMats == null || _warningMats.Length == 0) return;
-
-        // sin wave瑜?[0,1]濡??뺢퇋?????대몢??鍮④컯 ??諛앹? 鍮④컯 蹂닿컙
-        float t = Mathf.Sin(Time.time * warningBlinkSpeed * Mathf.PI * 2f) * 0.5f + 0.5f;
-        Color c = Color.Lerp(warningBlinkDim, warningBlinkBright, t);
-
-        for (int i = 0; i < _warningMats.Length; i++)
-        {
-            Material m = _warningMats[i];
-            string prop = _warningColorProps[i];
-            if (m == null || prop == null) continue;
-            m.SetColor(prop, c);
-        }
-    }
-
-    /// <summary>warningObject??紐⑤뱺 Renderer 癒명떚由ъ뼹??instance濡?蹂듭젣쨌罹먯떆.</summary>
-    private void CacheWarningMaterials()
-    {
-        if (_warningCached) return;
-        _warningCached = true;
-
-        Renderer[] rends;
-        if (warningOutlineRenderer != null)
-            rends = new[] { warningOutlineRenderer };
-        else if (warningObject != null)
-            rends = warningObject.GetComponentsInChildren<Renderer>(true);
-        else
-            return;
-
-        var matList  = new List<Material>();
-        var propList = new List<string>();
-
-        foreach (var r in rends)
-        {
-            if (r == null) continue;
-            Material[] mats = r.materials;   // instances (deep copies ???먮낯 蹂댁〈)
-            foreach (var m in mats)
-            {
-                if (m == null) continue;
-                string prop = null;
-                if (m.HasProperty("_BaseColor")) prop = "_BaseColor";
-                else if (m.HasProperty("_Color")) prop = "_Color";
-                matList.Add(m);
-                propList.Add(prop);
-            }
-        }
-
-        _warningMats       = matList.ToArray();
-        _warningColorProps = propList.ToArray();
+        warningObject.SetActive(warnBig || warnSmall);
     }
 
     private Renderer FindAutoHighlightRenderer()
@@ -1126,9 +1034,9 @@ public class FloorController : MonoBehaviour
         }
     }
 
-    // ?????????????????????????????????????????????????
-    // 媛?대뱶 UI
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // 가이드 UI
+    // ─────────────────────────────────────────────────
 
     private void RefreshGuides()
     {
@@ -1162,9 +1070,9 @@ public class FloorController : MonoBehaviour
         if (go != null) go.SetActive(false);
     }
 
-    // ?????????????????????????????????????????????????
-    // 移대찓???꾪솚
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // 카메라 전환
+    // ─────────────────────────────────────────────────
 
     private void SwitchCamera(string vcamName)
     {
@@ -1177,12 +1085,12 @@ public class FloorController : MonoBehaviour
         if (cameraManager != null)
             cameraManager.SwitchCameraByName(vcamName);
         else if (logTransitions)
-            Debug.LogWarning($"[FloorController] CameraManager ?놁쓬 ??'{vcamName}' ?꾪솚 ?ㅽ뙣");
+            Debug.LogWarning($"[FloorController] CameraManager 없음 — '{vcamName}' 전환 실패");
     }
 
-    // ?????????????????????????????????????????????????
-    // Leap-濡쒖뺄 怨듦컙 蹂??(?먯씠 Main Camera ?먯떇???뚮룄 ?뺥솗)
-    // ?????????????????????????????????????????????????
+    // ─────────────────────────────────────────────────
+    // Leap-로컬 공간 변환 (손이 Main Camera 자식일 때도 정확)
+    // ─────────────────────────────────────────────────
 
     private void RestoreFloorCameraPose(string cameraName)
     {

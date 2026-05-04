@@ -49,8 +49,7 @@ namespace Hanok.Camera
         // Constants
         // ──────────────────────────────────────────────
 
-        // 충분히 높게 잡아 Inspector에서 실수로 남겨둔 Priority가 이기지 못하게 한다
-        private const int ActivePriority   = 100;
+        private const int ActivePriority   = 20;
         private const int InactivePriority = 0;
 
         // ──────────────────────────────────────────────
@@ -183,14 +182,15 @@ namespace Hanok.Camera
         {
             if (target == _activeCamera) return;
 
-            // 씬 전체의 모든 VCam을 Inactive로 내린 뒤 target만 Active로 승격한다.
-            // 매핑에 등록되지 않은 VCam(예: Inspector에서 Priority 높게 박아둔 것)도 확실히 잡힘.
-            var allVCams = FindObjectsByType<CinemachineCamera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            foreach (var vcam in allVCams)
-            {
-                if (vcam == null || vcam == target) continue;
-                vcam.Priority = InactivePriority;
-            }
+            // 매핑에 등록된 VCam 전부 Inactive
+            foreach (var e in stateCameraMap)
+                if (e.virtualCamera != null) e.virtualCamera.Priority = InactivePriority;
+            foreach (var e in phaseCameraMap)
+                if (e.virtualCamera != null) e.virtualCamera.Priority = InactivePriority;
+
+            // 매핑 바깥의 이전 활성 카메라도 Inactive로 내려야 한다
+            if (_activeCamera != null && _activeCamera != target)
+                _activeCamera.Priority = InactivePriority;
 
             target.Priority = ActivePriority;
             _activeCamera   = target;
