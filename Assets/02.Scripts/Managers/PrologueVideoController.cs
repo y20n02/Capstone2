@@ -78,28 +78,12 @@ public class PrologueVideoController : MonoBehaviour
         // 1. 즉시 표시 (Phase 0 페이드 패널과 자연스럽게 이어짐)
         if (canvasGroup != null) canvasGroup.alpha = 1f;
 
-        // 2. 영상 재생
+        // 2. 영상 재생 (영상 자체에 페이드아웃이 있으므로 별도 페이드아웃 없이 즉시 전환)
         yield return PlayVideo();
 
-        // 3. 영상만 페이드 아웃 (BG_Panel 검정 배경은 유지 → 검정 페이드 효과)
-        if (videoDisplay != null)
-        {
-            float t = 0f;
-            Color c = videoDisplay.color;
-            while (t < fadeOutDuration)
-            {
-                t += Time.deltaTime;
-                c.a = Mathf.Lerp(1f, 0f, t / fadeOutDuration);
-                videoDisplay.color = c;
-                yield return null;
-            }
-            c.a = 0f;
-            videoDisplay.color = c;
-        }
-
-        // 4. 다음 Phase (ScenarioManager에 위임)
+        // 3. 다음 Phase (ScenarioManager에 위임)
         if (autoAdvanceOnComplete && ScenarioManager.Instance != null)
-            ScenarioManager.Instance.Invoke("AdvancePhase", 0.05f);
+            ScenarioManager.Instance.AdvancePhase();
     }
 
     // ── 영상 재생 ─────────────────────────────────────────
