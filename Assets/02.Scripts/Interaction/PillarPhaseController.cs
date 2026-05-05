@@ -114,7 +114,7 @@ public class PillarPhaseController : MonoBehaviour
     private string   _pillarColorProp;
     private Color    _pillarOriginalColor;
     private bool     _pillarColorCached;
-    private bool     _pillarShowingFail;
+    private PillarScaleOutline _pillarScaleOutline;
 
     // 양손 핀치 + 거리 → Y 스케일
     private bool  _twoHandTracking;
@@ -329,39 +329,33 @@ public class PillarPhaseController : MonoBehaviour
 
     // ── 높이 피드백 ───────────────────────────────────────────────
 
-    // 색 우선순위: 부적정(빨강) > 잡힘(노랑) > 원래 색
-    private static readonly Color FailRed   = new Color(0.95f, 0.55f, 0.55f, 1f);
-    private static readonly Color HeldYellow = new Color(1f, 0.92f, 0.45f, 1f);
-    private Color _lastAppliedColor;
-    private bool _hasAppliedColor;
-
     void UpdatePillarFeedback()
     {
         if (firstPillar == null) return;
         if (!_pillarColorCached) CachePillarColor();
-        if (_pillarMat == null || _pillarColorProp == null) return;
+        if (_pillarScaleOutline == null) return;
 
-        Color target;
-        if (!IsHeightValid())          target = FailRed;
-        else if (_phase == Phase.Holding) target = HeldYellow;
-        else                            target = _pillarOriginalColor;
-
-        if (!_hasAppliedColor || target != _lastAppliedColor)
-        {
-            _pillarMat.SetColor(_pillarColorProp, target);
-            _lastAppliedColor = target;
-            _hasAppliedColor  = true;
-        }
+        if (_phase == Phase.Holding || _twoHandTracking)
+            _pillarScaleOutline.Show(!IsHeightValid());
+        else
+            _pillarScaleOutline.Hide();
     }
 
-    // 호환 호출용 (기존 Update의 UpdateHeightFeedback 호출이 그대로 동작하게)
     void UpdateHeightFeedback() => UpdatePillarFeedback();
 
     void CachePillarColor()
     {
         if (firstPillar == null) return;
-        _pillarRenderer = firstPillar.GetComponentInChildren<Renderer>();
+        _pillarRenderer = GetPillarBodyRenderer(firstPillar);
         if (_pillarRenderer == null) { _pillarColorCached = true; return; }
+
+        _pillarRenderer.SetPropertyBlock(null);
+
+        _pillarScaleOutline = firstPillar.GetComponent<PillarScaleOutline>();
+        if (_pillarScaleOutline == null)
+            _pillarScaleOutline = firstPillar.gameObject.AddComponent<PillarScaleOutline>();
+        _pillarScaleOutline.targetRenderer = _pillarRenderer;
+
         _pillarMat = _pillarRenderer.material;
         _pillarColorProp = _pillarMat.HasProperty("_BaseColor") ? "_BaseColor"
                          : _pillarMat.HasProperty("_Color") ? "_Color" : null;
@@ -372,9 +366,21 @@ public class PillarPhaseController : MonoBehaviour
 
     void RestorePillarColor()
     {
+        _pillarScaleOutline?.Hide();
         if (_pillarMat == null || _pillarColorProp == null) return;
         _pillarMat.SetColor(_pillarColorProp, _pillarOriginalColor);
-        _pillarShowingFail = false;
+        _pillarRenderer?.SetPropertyBlock(null);
+    }
+
+    Renderer GetPillarBodyRenderer(Transform root)
+    {
+        if (root == null) return null;
+        foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
+        {
+            if (r == null || r is LineRenderer) continue;
+            return r;
+        }
+        return null;
     }
 
     bool IsHeightValid()
@@ -433,9 +439,8 @@ public class PillarPhaseController : MonoBehaviour
         float xzDist = Vector2.Distance(
             new Vector2(pillarCenter.x, pillarCenter.z),
             new Vector2(_stoneBoundsCenter.x, _stoneBoundsCenter.z));
-        float yDist = Mathf.Abs(pillarCenter.y - _firstBoundsCenter.y);
 
-        return xzDist < snapRadius && yDist < snapYRadius;
+        return xzDist < snapRadius;
     }
 
     // ── 배치 확정 + 낙하 ─────────────────────────────────────────
