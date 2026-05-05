@@ -83,7 +83,7 @@ public class FloorScaleController : MonoBehaviour
     [Range(0.02f, 0.5f)]
     public float lockTolerance = 0.1f;
     [Tooltip("망치질로 인정할 최소 하강 속도 (m/s). 낮출수록 민감.")]
-    public float hammerVelocity = 0.8f;
+    public float hammerVelocity = 0.3f;
     [Range(-1f, 0f)]
     [Tooltip("(미사용) 손바닥 방향 임계값 — 현재 속도만으로 판정")]
     public float hammerPalmDownThreshold = -0.4f;
@@ -402,15 +402,6 @@ public class FloorScaleController : MonoBehaviour
     private void TickHammer(Hand left, Hand right)
     {
         if (_locked) return;
-
-        // 진단 로그: 0.5초마다 손 velocity 출력
-        if (logTransitions && Time.time >= _nextVelLogTime)
-        {
-            _nextVelLogTime = Time.time + 0.5f;
-            string lv = left  != null ? $"L={left.PalmVelocity.y:F2}"  : "L=없음";
-            string rv = right != null ? $"R={right.PalmVelocity.y:F2}" : "R=없음";
-            Debug.Log($"[FloorScaleController] 손 velocity {lv} {rv} | 범위:{IsInLockRange()} | 임계:{-hammerVelocity:F2}");
-        }
 
         bool inRange = IsInLockRange();
 
