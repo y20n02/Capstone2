@@ -1,53 +1,53 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.Events;
 
 /// <summary>
-/// Prologue 단계 컨트롤러 (이미지 기반).
-/// 3개의 스프라이트를 순차적으로 페이드인 → 홀드 → 페이드아웃.
-/// 끝나면 ScenarioManager.AdvancePhase() 호출.
+/// Prologue ?④퀎 而⑦듃濡ㅻ윭 (?대?吏 湲곕컲).
+/// 3媛쒖쓽 ?ㅽ봽?쇱씠?몃? ?쒖감?곸쑝濡??섏씠?쒖씤 ????????섏씠?쒖븘??
+/// ?앸굹硫?ScenarioManager.AdvancePhase() ?몄텧.
 ///
-/// 사용법:
-///   1. Canvas 안에 Panel + Image 구성
-///   2. Image 가진 오브젝트에 CanvasGroup 추가
-///   3. 이 스크립트 붙이고 canvasGroup, targetImage, pageSprites 할당
-///   4. Phase 1(Prologue)의 activateOnEnter에 루트 패널 드래그
+/// ?ъ슜踰?
+///   1. Canvas ?덉뿉 Panel + Image 援ъ꽦
+///   2. Image 媛吏??ㅻ툕?앺듃??CanvasGroup 異붽?
+///   3. ???ㅽ겕由쏀듃 遺숈씠怨?canvasGroup, targetImage, pageSprites ?좊떦
+///   4. Phase 1(Prologue)??activateOnEnter??猷⑦듃 ?⑤꼸 ?쒕옒洹?
 /// </summary>
 public class PrologueController : MonoBehaviour
 {
-    [Header("UI 참조")]
-    [Tooltip("페이드용 CanvasGroup (Image 오브젝트에 부착)")]
+    [Header("UI 李몄“")]
+    [Tooltip("?섏씠?쒖슜 CanvasGroup (Image ?ㅻ툕?앺듃??遺李?")]
     public CanvasGroup canvasGroup;
 
-    [Tooltip("스프라이트를 표시할 Image 컴포넌트")]
+    [Tooltip("?ㅽ봽?쇱씠?몃? ?쒖떆??Image 而댄룷?뚰듃")]
     public Image targetImage;
 
-    [Header("페이지 스프라이트 (1→2→3 순서)")]
+    [Header("?섏씠吏 ?ㅽ봽?쇱씠??(1???? ?쒖꽌)")]
     public Sprite[] pageSprites;
 
-    [Header("타이밍 (초)")]
+    [Header("??대컢 (珥?")]
     public float fadeInDuration = 0.8f;
     public float holdDuration = 3.5f;
     public float fadeOutDuration = 0.6f;
     public float gapBetweenPages = 0.2f;
 
-    [Header("완료")]
+    [Header("?꾨즺")]
     public UnityEvent onPrologueComplete;
 
-    [Tooltip("완료 후 자동으로 ScenarioManager.AdvancePhase() 호출")]
+    [Tooltip("?꾨즺 ???먮룞?쇰줈 ScenarioManager.AdvancePhase() ?몄텧")]
     public bool autoAdvanceOnComplete = true;
 
     void OnEnable()
     {
         if (canvasGroup == null || targetImage == null)
         {
-            Debug.LogWarning("[PrologueController] canvasGroup 또는 targetImage 미할당");
+            Debug.LogWarning("[PrologueController] canvasGroup or targetImage is missing.");
             return;
         }
         if (pageSprites == null || pageSprites.Length == 0)
         {
-            Debug.LogWarning("[PrologueController] pageSprites 비어있음");
+            Debug.LogWarning("[PrologueController] pageSprites 鍮꾩뼱?덉쓬");
             return;
         }
         canvasGroup.alpha = 0f;
@@ -66,7 +66,7 @@ public class PrologueController : MonoBehaviour
             if (pageSprites[i] == null) continue;
 
             targetImage.sprite = pageSprites[i];
-            // SetNativeSize 제거 — RectTransform의 Stretch 설정을 따르도록
+            // SetNativeSize ?쒓굅 ??RectTransform??Stretch ?ㅼ젙???곕Ⅴ?꾨줉
 
             yield return Fade(0f, 1f, fadeInDuration);
             yield return new WaitForSeconds(holdDuration);
