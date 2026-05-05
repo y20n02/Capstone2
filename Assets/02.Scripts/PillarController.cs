@@ -3,8 +3,6 @@ using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 
-// 하위 호환 — HandInteractionManager / HanokBuildManager 가 전역 타입으로 참조
-public enum PillarBuildState { Idle, Scaling, Placing, Done }
 
 /// <summary>
 /// Phase 5: 기둥 크기 조절 → 고정 → 주춧돌 배치
