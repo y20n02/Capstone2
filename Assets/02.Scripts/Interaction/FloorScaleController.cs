@@ -63,8 +63,8 @@ public class FloorScaleController : MonoBehaviour
     public Color wireNearColor = new Color(0.3f, 1f, 0.45f, 1f);
     [Tooltip("LineRenderer 두께")]
     public float wireLineWidth = 0.08f;
-    [Tooltip("로컬 큐브 기준 와이어프레임 위치 오프셋 (필요 시 미세 조정)")]
-    public Vector3 wireLocalOffset = Vector3.zero;
+    [Tooltip("와이어프레임 월드 위치 추가 오프셋 (중앙 안 맞을 때 여기서 조정)")]
+    public Vector3 wireWorldOffset = Vector3.zero;
     [Tooltip("와이어프레임 큐브 기준 사이즈 (보통 1,1,1 — 메시 바운드와 다르면 조정)")]
     public Vector3 wireBaseSize = Vector3.one;
     [Tooltip("Extra padding so the target wireframe is slightly larger than the foundation.")]
@@ -227,6 +227,7 @@ public class FloorScaleController : MonoBehaviour
         TickPinchScale(left, right);
         UpdateProximityColor();
         TickHammer(left, right);
+        SyncWireframePosition();
     }
 
     // ─────────────────────────────────────────────────
@@ -640,7 +641,7 @@ public class FloorScaleController : MonoBehaviour
         // 와이어프레임을 root scene에 두고 world 좌표로 메시 시각 중심에 위치
         // (floorTarget의 피벗이 메시와 동떨어진 경우에도 정확히 메시 위에 그려지게 함)
         _wireGO.transform.SetParent(null, worldPositionStays: false);
-        _wireGO.transform.position = _meshVisualOrigin + wireLocalOffset;
+        _wireGO.transform.position = _meshVisualOrigin + wireWorldOffset;
         _wireGO.transform.rotation = floorTarget.rotation;
 
         // 와이어프레임 사이즈 = 1배 메시 사이즈 × 목표 균일 비율 × 추가 보정값
@@ -692,6 +693,12 @@ public class FloorScaleController : MonoBehaviour
             v6, v2, v6,
             v7, v3, v7, v4
         };
+    }
+
+    private void SyncWireframePosition()
+    {
+        if (_wireGO == null || !_meshOriginCached) return;
+        _wireGO.transform.position = _meshVisualOrigin + wireWorldOffset;
     }
 
     private void ApplyWireColor(float score)
