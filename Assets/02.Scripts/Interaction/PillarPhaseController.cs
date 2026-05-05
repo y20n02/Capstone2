@@ -93,22 +93,28 @@ public class PillarPhaseController : MonoBehaviour
     [Header("── Leap Motion ──")]
     public LeapServiceProvider leapProvider;
 
+    // ── 망치 설정 ─────────────────────────────────────────────────
+    [Header("── 망치 확정 ──")]
+    public float hammerVelocity   = 0.3f;
+    public int   hammerHitCount   = 3;
+    public float hammerTimeWindow = 2f;
+    public float hammerCooldown   = 0.4f;
+
     // ── 내부 상태 ─────────────────────────────────────────────────
-    private enum Phase { Init, Floating, Holding, Placed, Cascading, Done }
+    private enum Phase { Init, ScalePhase, PlacePhase, Dragging, Placed, Cascading, Done }
     private Phase _phase = Phase.Init;
 
     private List<Transform> _pillars       = new List<Transform>();
     private Vector3         _firstOriginalLocalPos;
-    private Vector3         _firstBoundsCenter;  // 메시 바운드 기준 원래 위치
-    private Vector3         _stoneBoundsCenter;  // 목표 주초 바운드 중심
+    private Vector3         _firstBoundsCenter;
+    private Vector3         _stoneBoundsCenter;
 
     private bool    _wasPinching;
-    private Vector3 _grabOffset;
-    private Vector3 _grabPalmStart;       // 잡는 순간 손 위치
-    private Vector3 _grabPillarStart;     // 잡는 순간 기둥 위치
-    private bool    _heldByLeft;          // 잡은 손 (true=왼손, false=오른손)
+    private Vector3 _grabPalmStart;
+    private Vector3 _grabPillarStart;
+    private bool    _heldByLeft;
 
-    // 첫 기둥 색상 캐시 (높이 적정 범위 피드백용)
+    // 첫 기둥 아웃라인 피드백
     private Renderer _pillarRenderer;
     private Material _pillarMat;
     private string   _pillarColorProp;
@@ -120,6 +126,12 @@ public class PillarPhaseController : MonoBehaviour
     private bool  _twoHandTracking;
     private float _twoHandStartDist;
     private float _twoHandStartScaleY;
+
+    // 망치 감지
+    private bool  _wasHammerDownL;
+    private bool  _wasHammerDownR;
+    private float _nextHammerTime;
+    private readonly List<float> _hammerHits = new List<float>();
 
     // 초석 글로우
     private Coroutine       _glowRoutine;
@@ -139,10 +151,12 @@ public class PillarPhaseController : MonoBehaviour
     void OnEnable()
     {
         _phase           = Phase.Init;
-        // 시작 시 핀치 상태로 가정 — 사용자가 직전 페이즈에서 핀치 자세였을 수 있으므로
-        // 한 번 손가락을 풀었다가 다시 핀치해야만 잡기 트리거됨 (자동 트리거 방지)
         _wasPinching     = true;
         _twoHandTracking = false;
+        _wasHammerDownL  = false;
+        _wasHammerDownR  = false;
+        _nextHammerTime  = 0f;
+        _hammerHits.Clear();
         InitPillarPhase();
     }
 
@@ -196,8 +210,8 @@ public class PillarPhaseController : MonoBehaviour
         firstPillar.gameObject.SetActive(true);
         firstPillar.localPosition = _firstOriginalLocalPos + Vector3.up * floatHeightOffset;
 
-        _phase = Phase.Floating;
-        Debug.Log($"[PillarPhase] 시작! '{firstPillar.name}' 부유 중, 나머지 {_pillars.Count - 1}개 대기");
+        _phase = Phase.ScalePhase;
+        Debug.Log($"[PillarPhase] ScalePhase 시작! '{firstPillar.name}' 부유 중 — 양손 핀치로 크기 조절 후 망치 3타");
     }
 
     void Update()
@@ -218,113 +232,125 @@ public class PillarPhaseController : MonoBehaviour
 
         switch (_phase)
         {
-            case Phase.Floating:
-                UpdateFloating(leftHand, rightHand);
+            case Phase.ScalePhase:
+                BobPillar();
                 HandleTwoHandScale(leftHand, rightHand);
+                TickHammer(leftHand, rightHand);
                 UpdateHeightFeedback();
                 break;
 
-            case Phase.Holding:
-                Hand heldHand  = _heldByLeft ? leftHand : rightHand;
-                Hand otherHand = _heldByLeft ? rightHand : leftHand;
-                bool otherPinch = otherHand != null && otherHand.PinchStrength >= pinchThreshold;
-                if (otherPinch)
-                {
-                    // 다른 손도 핀치 → 길이 조절 모드 (위치 이동 일시 정지)
-                    HandleTwoHandScale(leftHand, rightHand);
-                }
-                else
-                {
-                    // 한 손만 핀치 → 위치 이동 (또는 확정 체크)
-                    UpdateHolding(heldHand);
-                    _twoHandTracking = false;   // 양손 트래킹 리셋
-                }
+            case Phase.PlacePhase:
+            case Phase.Dragging:
+                UpdatePlace(leftHand, rightHand);
                 UpdateHeightFeedback();
                 break;
         }
     }
 
-    // ── Floating ──────────────────────────────────────────────────
+    // ── ScalePhase: 기둥 부유 ────────────────────────────────────
 
-    void UpdateFloating(Hand left, Hand right)
+    void BobPillar()
+    {
+        if (firstPillar == null) return;
+        float bob = Mathf.Sin(Time.time * bobSpeed) * bobAmount;
+        firstPillar.localPosition = _firstOriginalLocalPos + Vector3.up * (floatHeightOffset + bob);
+    }
+
+    // ── ScalePhase: 망치 3타 → 스케일 고정 ──────────────────────
+
+    void TickHammer(Hand left, Hand right)
+    {
+        bool hitL = left  != null && DetectHammerStrike(left,  ref _wasHammerDownL);
+        bool hitR = right != null && DetectHammerStrike(right, ref _wasHammerDownR);
+        if (left  == null) _wasHammerDownL = false;
+        if (right == null) _wasHammerDownR = false;
+
+        if (hitL) RegisterHit();
+        if (hitR) RegisterHit();
+    }
+
+    bool DetectHammerStrike(Hand hand, ref bool wasDown)
+    {
+        bool fastDown  = hand.PalmVelocity.y < -hammerVelocity;
+        bool triggered = fastDown && !wasDown && Time.time >= _nextHammerTime;
+        wasDown = fastDown;
+        return triggered;
+    }
+
+    void RegisterHit()
+    {
+        _nextHammerTime = Time.time + hammerCooldown;
+        _hammerHits.Add(Time.time);
+        _hammerHits.RemoveAll(t => Time.time - t > hammerTimeWindow);
+        Debug.Log($"[PillarPhase] 망치 {_hammerHits.Count}/{hammerHitCount}");
+        if (_hammerHits.Count >= hammerHitCount)
+        {
+            _hammerHits.Clear();
+            LockScaleAndEnterPlace();
+        }
+    }
+
+    void LockScaleAndEnterPlace()
+    {
+        // 스케일 고정 — 부유 위치 그대로 유지
+        _twoHandTracking = false;
+        _wasPinching     = true;   // 즉시 핀치 트리거 방지
+        _phase = Phase.PlacePhase;
+        Debug.Log($"[PillarPhase] 스케일 고정! Y={firstPillar.localScale.y:F2} → PlacePhase (핀치로 잡아 주초에 배치)");
+
+        if (_glowRoutine != null) StopCoroutine(_glowRoutine);
+        _glowRoutine = StartCoroutine(StoneGlowRoutine());
+    }
+
+    // ── PlacePhase: 핀치 그랩 → 드래그 → 스냅 ───────────────────
+
+    void UpdatePlace(Hand left, Hand right)
     {
         if (firstPillar == null) return;
 
-        // 둥둥 떠 있기
-        float bob = Mathf.Sin(Time.time * bobSpeed) * bobAmount;
-        firstPillar.localPosition = _firstOriginalLocalPos
-                                  + Vector3.up * (floatHeightOffset + bob);
+        if (_phase == Phase.Dragging)
+        {
+            Hand heldHand = _heldByLeft ? left : right;
+            if (heldHand == null || heldHand.PinchStrength < pinchThreshold * 0.6f)
+            {
+                // 핀치 해제 → 스냅 시도
+                _wasPinching = false;
+                if (IsInSnapZone())
+                {
+                    firstPillar.localPosition = _firstOriginalLocalPos;
+                    _phase = Phase.Placed;
+                    Debug.Log("[PillarPhase] 기둥 꽂힘! → 낙하 시작");
+                    StopGlow();
+                    StartCoroutine(PlaceBurstAndCascade());
+                }
+                else
+                {
+                    // 주초 밖 → 부유 위치로 복귀
+                    _phase = Phase.PlacePhase;
+                    Debug.Log("[PillarPhase] 주초에서 멀어요 — 더 가까이 가져가세요.");
+                }
+                return;
+            }
+            // 드래그
+            Vector3 palmDelta = heldHand.PalmPosition - _grabPalmStart;
+            firstPillar.position = _grabPillarStart + palmDelta * positionMultiplier;
+            return;
+        }
 
+        // PlacePhase: 핀치 시작 감지
         bool leftPinch  = left  != null && left.PinchStrength  >= pinchThreshold;
         bool rightPinch = right != null && right.PinchStrength >= pinchThreshold;
 
-        if (leftPinch && rightPinch)
-        {
-            // 양손 모두 핀치 → 길이 조절 모드 (HandleTwoHandScale 동작), 잡기 트리거 안 함
-            _wasPinching = true;   // 다음 프레임 한손 잡기 트리거 방지
-        }
-        else if ((leftPinch || rightPinch) && !_wasPinching)
-        {
-            // 한 손만 핀치 시작 → 잡기 트리거
-            _wasPinching = true;
-            _phase = Phase.Holding;
-            _heldByLeft = leftPinch;
-            Hand h = _heldByLeft ? left : right;
-            _grabPalmStart   = h.PalmPosition;
-            _grabPillarStart = firstPillar.position;
-            _grabOffset      = firstPillar.position - h.PalmPosition;  // 호환용
+        if (!leftPinch && !rightPinch) { _wasPinching = false; return; }
+        if (_wasPinching) return;
 
-            Debug.Log($"[PillarPhase] 기둥 잡음! ({(_heldByLeft ? "왼손" : "오른손")})");
-
-            // 초석 글로우 시작
-            if (_glowRoutine != null) StopCoroutine(_glowRoutine);
-            _glowRoutine = StartCoroutine(StoneGlowRoutine());
-        }
-        if (!leftPinch && !rightPinch) _wasPinching = false;
-    }
-
-    // ── Holding ───────────────────────────────────────────────────
-
-    void UpdateHolding(Hand hand)
-    {
-        if (hand == null) { ReturnToFloat(); return; }
-
-        bool pinching = hand.PinchStrength >= pinchThreshold;
-
-        // 잡는 순간 위치를 기준으로 손 이동량 × multiplier 적용 (큰 모델 대응)
-        Vector3 palmDelta = hand.PalmPosition - _grabPalmStart;
-        firstPillar.position = _grabPillarStart + palmDelta * positionMultiplier;
-
-        if (!pinching && _wasPinching)
-        {
-            _wasPinching = false;
-            bool inSnap = IsInSnapZone();
-
-            if (inSnap && IsHeightValid())
-            {
-                // 핀치 해제 + 주초 근처 + 적정 높이 → 정렬 + 확정
-                firstPillar.localPosition = _firstOriginalLocalPos;
-                _phase = Phase.Placed;
-                Debug.Log("[PillarPhase] 기둥 꽂힘! → 낙하 시작");
-                StopGlow();
-                StartCoroutine(PlaceBurstAndCascade());
-            }
-            else
-            {
-                if (!IsHeightValid()) Debug.Log("[PillarPhase] 높이 부적절 — 다시 조절하세요.");
-                else if (!inSnap)     Debug.Log("[PillarPhase] 주초에서 멀어요 — 더 가까이 가져가세요.");
-                ReturnToFloat();
-            }
-            return;
-        }
-        if (pinching) _wasPinching = true;
-    }
-
-    void ReturnToFloat()
-    {
-        _phase       = Phase.Floating;
-        _wasPinching = false;
-        StopGlow();
+        _wasPinching    = true;
+        _heldByLeft     = leftPinch && (!rightPinch || left.PinchStrength >= right.PinchStrength);
+        Hand h          = _heldByLeft ? left : right;
+        _grabPalmStart  = h.PalmPosition;
+        _grabPillarStart = firstPillar.position;
+        _phase          = Phase.Dragging;
+        Debug.Log($"[PillarPhase] 기둥 잡음 ({(_heldByLeft ? "왼손" : "오른손")})");
     }
 
     // ── 높이 피드백 ───────────────────────────────────────────────
@@ -335,8 +361,10 @@ public class PillarPhaseController : MonoBehaviour
         if (!_pillarColorCached) CachePillarColor();
         if (_pillarScaleOutline == null) return;
 
-        if (_phase == Phase.Holding || _twoHandTracking)
+        if (_phase == Phase.ScalePhase)
             _pillarScaleOutline.Show(!IsHeightValid());
+        else if (_phase == Phase.Dragging)
+            _pillarScaleOutline.Show(!IsInSnapZone());
         else
             _pillarScaleOutline.Hide();
     }
