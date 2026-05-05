@@ -3,6 +3,9 @@ using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 
+// 하위 호환 — HandInteractionManager / HanokBuildManager 가 전역 타입으로 참조
+public enum PillarBuildState { Idle, Scaling, Placing, Done }
+
 /// <summary>
 /// Phase 5: 기둥 크기 조절 → 고정 → 주춧돌 배치
 ///
@@ -448,7 +451,6 @@ public class PillarController : MonoBehaviour
     // 하위 호환 스텁 (HandInteractionManager / PillarCapPlacer / PillarScaleKeyboardTester)
     // ─────────────────────────────────────────────────
 
-    public enum PillarBuildState { Idle, Scaling, Placing, Done }
     public PillarBuildState State { get; private set; } = PillarBuildState.Idle;
     public int GridSlotIndex { get; set; } = -1;
 
@@ -463,4 +465,6 @@ public class PillarController : MonoBehaviour
     }
 
     public void OnCapFixed() { LockScale(); }
+    public void OnHandEnterRange() { }
+    public void OnHandExitRange()  { }
 }
