@@ -292,9 +292,9 @@ public class PillarPhaseController : MonoBehaviour
 
     void LockScaleAndEnterPlace()
     {
-        // 스케일 고정 — 부유 위치 그대로 유지
         _twoHandTracking = false;
-        _wasPinching     = true;   // 즉시 핀치 트리거 방지
+        _wasPinching     = true;
+        _pillarScaleOutline?.Hide();
         _phase = Phase.PlacePhase;
         Debug.Log($"[PillarPhase] 스케일 고정! Y={firstPillar.localScale.y:F2} → PlacePhase (핀치로 잡아 주초에 배치)");
 
