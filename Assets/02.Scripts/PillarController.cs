@@ -63,9 +63,9 @@ public class PillarController : MonoBehaviour
     [Tooltip("이 거리 이내에서 놓으면 슬롯에 스냅 (m)")]
     public float snapDistance = 0.30f;
 
-    [Header("목표 근접 하이라이트 (선택)")]
-    public Renderer scaleHighlightRenderer;
-    public Color nearTargetColor = new Color(1f, 0.9f, 0.3f, 1f);
+    [Header("스케일 와이어프레임 아웃라인 (선택)")]
+    [Tooltip("ScalePhase 중 기둥 외곽선 — PillarScaleOutline 컴포넌트가 있는 오브젝트")]
+    public PillarScaleOutline scaleOutline;
     public GhostRenderer[] slotGhosts;
 
     [Header("가이드 UI (선택)")]
@@ -100,8 +100,6 @@ public class PillarController : MonoBehaviour
     private bool[] _placedState;
     private int _placedCount;
 
-    private Color _origHighlightColor;
-    private bool _highlightColorCached;
 
     // ─────────────────────────────────────────────────
     // Unity Lifecycle
@@ -411,20 +409,15 @@ public class PillarController : MonoBehaviour
 
     private void UpdateScaleHighlight()
     {
-        if (scalePillar == null || scaleHighlightRenderer == null) return;
-        SetHighlight(Mathf.Abs(scalePillar.localScale.y - targetScaleY) <= targetScaleTolerance);
+        if (scaleOutline == null || scalePillar == null) return;
+        bool atLimit = scalePillar.localScale.y <= minScaleY + 0.01f
+                    || scalePillar.localScale.y >= maxScaleY - 0.01f;
+        scaleOutline.Show(invalid: atLimit);
     }
 
     private void SetHighlight(bool on)
     {
-        if (scaleHighlightRenderer == null) return;
-        if (on)
-        {
-            if (!_highlightColorCached) { _origHighlightColor = scaleHighlightRenderer.material.color; _highlightColorCached = true; }
-            scaleHighlightRenderer.material.color = nearTargetColor;
-        }
-        else if (_highlightColorCached)
-            scaleHighlightRenderer.material.color = _origHighlightColor;
+        if (!on) scaleOutline?.Hide();
     }
 
     private void SetAllGhosts(bool on)
