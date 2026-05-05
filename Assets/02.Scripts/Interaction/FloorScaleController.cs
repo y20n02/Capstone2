@@ -150,6 +150,7 @@ public class FloorScaleController : MonoBehaviour
     private bool _wasHammerDownR;
     private float _nextHammerTime;
     private readonly List<float> _hammerHits = new List<float>();
+    private float _nextVelLogTime;
 
     private LineRenderer _wireRenderer;
     private GameObject _wireGO;
@@ -402,6 +403,15 @@ public class FloorScaleController : MonoBehaviour
     {
         if (_locked) return;
 
+        // 진단 로그: 0.5초마다 손 velocity 출력
+        if (logTransitions && Time.time >= _nextVelLogTime)
+        {
+            _nextVelLogTime = Time.time + 0.5f;
+            string lv = left  != null ? $"L={left.PalmVelocity.y:F2}"  : "L=없음";
+            string rv = right != null ? $"R={right.PalmVelocity.y:F2}" : "R=없음";
+            Debug.Log($"[FloorScaleController] 손 velocity {lv} {rv} | 범위:{IsInLockRange()} | 임계:{-hammerVelocity:F2}");
+        }
+
         bool inRange = IsInLockRange();
 
         bool hitL = left  != null && DetectHammerStrike(left,  ref _wasHammerDownL);
@@ -410,16 +420,15 @@ public class FloorScaleController : MonoBehaviour
         if (left  == null) _wasHammerDownL = false;
         if (right == null) _wasHammerDownR = false;
 
-        if ((hitL || hitR) && logTransitions)
+        if (hitL || hitR)
         {
             string side = hitL ? "왼손" : "오른손";
-            float vel = hitL ? (left?.PalmVelocity.y ?? 0f) : (right?.PalmVelocity.y ?? 0f);
-            if (!inRange)
-                Debug.Log($"[FloorScaleController] 망치({side}) vel={vel:F2} — 범위 밖, 무시 (기단 크기를 와이어프레임에 맞추세요)");
+            float vel   = hitL ? left.PalmVelocity.y : right.PalmVelocity.y;
+            if (inRange)
+                RegisterHit();
+            else if (logTransitions)
+                Debug.Log($"[FloorScaleController] 망치({side}) vel={vel:F2} 감지됐지만 범위 밖 — 기단을 와이어프레임 크기에 맞추세요");
         }
-
-        if (hitL && inRange) RegisterHit();
-        if (hitR && inRange) RegisterHit();
 
         if (!inRange) _hammerHits.Clear();
     }
