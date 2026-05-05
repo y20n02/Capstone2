@@ -403,25 +403,14 @@ public class FloorScaleController : MonoBehaviour
     {
         if (_locked) return;
 
-        bool inRange = IsInLockRange();
-
         bool hitL = left  != null && DetectHammerStrike(left,  ref _wasHammerDownL);
         bool hitR = right != null && DetectHammerStrike(right, ref _wasHammerDownR);
 
         if (left  == null) _wasHammerDownL = false;
         if (right == null) _wasHammerDownR = false;
 
-        if (hitL || hitR)
-        {
-            string side = hitL ? "왼손" : "오른손";
-            float vel   = hitL ? left.PalmVelocity.y : right.PalmVelocity.y;
-            if (inRange)
-                RegisterHit();
-            else if (logTransitions)
-                Debug.Log($"[FloorScaleController] 망치({side}) vel={vel:F2} 감지됐지만 범위 밖 — 기단을 와이어프레임 크기에 맞추세요");
-        }
-
-        if (!inRange) _hammerHits.Clear();
+        if (hitL) RegisterHit();
+        if (hitR) RegisterHit();
     }
 
     private bool DetectHammerStrike(Hand hand, ref bool wasDown)
