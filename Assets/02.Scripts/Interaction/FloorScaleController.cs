@@ -641,7 +641,7 @@ public class FloorScaleController : MonoBehaviour
         // 와이어프레임을 root scene에 두고 world 좌표로 메시 시각 중심에 위치
         // (floorTarget의 피벗이 메시와 동떨어진 경우에도 정확히 메시 위에 그려지게 함)
         _wireGO.transform.SetParent(null, worldPositionStays: false);
-        _wireGO.transform.position = _meshVisualOrigin + wireWorldOffset;
+        _wireGO.transform.position = GetWireframeCenter();
         _wireGO.transform.rotation = floorTarget.rotation;
 
         // 와이어프레임 사이즈 = 1배 메시 사이즈 × 목표 균일 비율 × 추가 보정값
@@ -695,10 +695,18 @@ public class FloorScaleController : MonoBehaviour
         };
     }
 
+    private Vector3 GetWireframeCenter()
+    {
+        Vector3 base_ = _meshOriginCached ? _meshVisualOrigin : (floorTarget != null ? floorTarget.position : Vector3.zero);
+        if (referenceAnchor != null)
+            base_ = new Vector3(referenceAnchor.position.x, base_.y, referenceAnchor.position.z);
+        return base_ + wireWorldOffset;
+    }
+
     private void SyncWireframePosition()
     {
-        if (_wireGO == null || !_meshOriginCached) return;
-        _wireGO.transform.position = _meshVisualOrigin + wireWorldOffset;
+        if (_wireGO == null) return;
+        _wireGO.transform.position = GetWireframeCenter();
     }
 
     private void ApplyWireColor(float score)
