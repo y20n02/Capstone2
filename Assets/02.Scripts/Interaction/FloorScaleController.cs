@@ -82,10 +82,10 @@ public class FloorScaleController : MonoBehaviour
     [Tooltip("targetScale 대비 허용 오차 비율 (±). 이 범위 안일 때만 망치 타격을 인정.")]
     [Range(0.02f, 0.5f)]
     public float lockTolerance = 0.1f;
-    [Tooltip("망치질로 인정할 최소 하강 속도 (m/s)")]
-    public float hammerVelocity = 1.5f;
+    [Tooltip("망치질로 인정할 최소 하강 속도 (m/s). 낮출수록 민감.")]
+    public float hammerVelocity = 0.8f;
     [Range(-1f, 0f)]
-    [Tooltip("손바닥이 아래를 향한다고 판정할 PalmNormal.y 임계값")]
+    [Tooltip("(미사용) 손바닥 방향 임계값 — 현재 속도만으로 판정")]
     public float hammerPalmDownThreshold = -0.4f;
     [Tooltip("확정에 필요한 망치 타격 횟수")]
     public int hammerHitCount = 3;
@@ -146,7 +146,8 @@ public class FloorScaleController : MonoBehaviour
     private bool _locked;
 
     // 망치 감지 상태
-    private bool _wasHammerDown;
+    private bool _wasHammerDownL;
+    private bool _wasHammerDownR;
     private float _nextHammerTime;
     private readonly List<float> _hammerHits = new List<float>();
 
@@ -181,7 +182,8 @@ public class FloorScaleController : MonoBehaviour
     {
         _twoHandPinching = false;
         _locked = false;
-        _wasHammerDown = false;
+        _wasHammerDownL = false;
+        _wasHammerDownR = false;
         _nextHammerTime = 0f;
         _hammerHits.Clear();
         _meshOriginCached = false;
@@ -399,20 +401,26 @@ public class FloorScaleController : MonoBehaviour
     private void TickHammer(Hand left, Hand right)
     {
         if (_locked) return;
-        if (!IsInLockRange()) { _hammerHits.Clear(); return; }
 
-        if (left  != null && DetectHammerStrike(left))  RegisterHit();
-        if (right != null && DetectHammerStrike(right)) RegisterHit();
+        // 범위 밖이면 카운트 리셋 (하지만 에지 상태는 유지 — 손이 올라가야 다음 타격 인식)
+        bool inRange = IsInLockRange();
+
+        if (left  != null && DetectHammerStrike(left,  ref _wasHammerDownL) && inRange) RegisterHit();
+        else if (left == null) _wasHammerDownL = false;
+
+        if (right != null && DetectHammerStrike(right, ref _wasHammerDownR) && inRange) RegisterHit();
+        else if (right == null) _wasHammerDownR = false;
+
+        if (!inRange) _hammerHits.Clear();
     }
 
-    private bool DetectHammerStrike(Hand hand)
+    private bool DetectHammerStrike(Hand hand, ref bool wasDown)
     {
-        if (Time.time < _nextHammerTime) return false;
-        bool palmDown   = hand.PalmNormal.y  < hammerPalmDownThreshold;
-        bool fastDown   = hand.PalmVelocity.y < -hammerVelocity;
-        bool isHammer   = palmDown && fastDown;
-        bool triggered  = isHammer && !_wasHammerDown;
-        _wasHammerDown  = isHammer;
+        if (Time.time < _nextHammerTime) { wasDown = false; return false; }
+        // palmDown 조건 제거 — 빠른 하강 속도만으로 판정 (손 방향에 관계없이 인식)
+        bool fastDown  = hand.PalmVelocity.y < -hammerVelocity;
+        bool triggered = fastDown && !wasDown;
+        wasDown = fastDown;
         return triggered;
     }
 
