@@ -35,6 +35,9 @@ public class MaterialSelectController : MonoBehaviour
         [Tooltip("선택 시 가운데 모델에 swap할 머티리얼. 비우면 머티리얼 변경 X.")]
         public Material material3D;
 
+        [Tooltip("수막새처럼 옵션마다 메시 형태가 다를 때 설정. 비우면 메시는 그대로 두고 머티리얼만 교체.")]
+        public Mesh mesh3D;
+
         [Tooltip("이 옵션을 표현할 커스텀 prefab (수막새/창호 같이 메시 자체로 보여줄 때). " +
                  "비우면 자동으로 구체에 material3D 입혀서 표시.")]
         public GameObject optionPrefab;
@@ -185,6 +188,9 @@ public class MaterialSelectController : MonoBehaviour
     public UnityEvent onAllSelectionsComplete;
 
     private Text selectedEnglishLabel;
+    private readonly Text[] tagPillLabels = new Text[4];
+    private readonly RectTransform[] tagPillRects = new RectTransform[4];
+    private Image tagGroupImage;
 
     // ?ㅻⅨ ?ㅽ겕由쏀듃?먯꽌 李몄“ 媛?ν븳 ?좏깮 寃곌낵
     public Dictionary<string, MaterialOption> Selections { get; private set; }
@@ -652,4 +658,1726 @@ public class MaterialSelectController : MonoBehaviour
         }
     }
 
+    void ResetState()
+    {
+        currentCategoryIndex = 0;
+        foreach (var c in categories) c.selectedIndex = -1;
+        Selections.Clear();
+    }
+
+    void WireButtons()
+    {
+        if (nextButton != null)
+        {
+            nextButton.onClick.RemoveAllListeners();
+            nextButton.onClick.AddListener(OnNextPressed);
+        }
+
+        for (int i = 0; i < thumbnailButtons.Length; i++)
+        {
+            int idx = i; // ?대줈? 罹≪쿂
+            var btn = thumbnailButtons[i];
+            if (btn == null) continue;
+            btn.onClick.RemoveAllListeners();
+            btn.onClick.AddListener(() => OnThumbnailClicked(idx));
+        }
+    }
+
+    void LoadCategory(int index)
+    {
+        if (index < 0 || index >= categories.Length)
+        {
+            Debug.LogWarning($"[MaterialSelect] ?섎せ??移댄뀒怨좊━ ?몃뜳?? {index}");
+            return;
+        }
+
+        currentCategoryIndex = index;
+        var cat = categories[index];
+        RestoreDefaultShowcase();
+        ApplyShowcaseVisibilityForCurrentCategory();
+        if (figmaBackgroundImage == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
+            Transform bg = canvas != null ? FindChildRecursive(canvas.transform, "FigmaBackgroundImage") : null;
+            if (bg != null) figmaBackgroundImage = bg.GetComponent<Image>();
+        }
+        if (figmaBackgroundImage != null)
+        {
+            Sprite bgSprite = GetFigmaBackgroundSprite(cat.categoryName);
+            if (bgSprite != null) figmaBackgroundImage.sprite = bgSprite;
+        }
+
+        if (categoryRailLabels != null)
+        {
+            for (int i = 0; i < categoryRailLabels.Length; i++)
+            {
+                if (categoryRailLabels[i] == null) continue;
+                if (i < categories.Length && categories[i] != null && !string.IsNullOrEmpty(categories[i].categoryName))
+                    categoryRailLabels[i].text = categories[i].categoryName;
+            }
+        }
+
+        // ?몃꽕??媛깆떊
+        for (int i = 0; i < thumbnailImages.Length; i++)
+        {
+            if (thumbnailImages[i] == null || thumbnailButtons[i] == null) continue;
+
+            bool hasOption = i < cat.options.Length
+                          && cat.options[i] != null
+                          && (cat.options[i].sprite != null
+                              || cat.options[i].material3D != null
+                              || cat.options[i].optionPrefab != null);
+
+            if (hasOption)
+            {
+                Sprite figmaOptionSprite = GetFigmaOptionSprite(cat.categoryName, cat.options[i].optionName);
+                Sprite stateSprite = GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, false);
+                thumbnailImages[i].sprite = stateSprite ?? figmaOptionSprite ?? GetOptionPreviewSprite(cat.options[i]);
+                thumbnailImages[i].color = (stateSprite != null || figmaOptionSprite != null) ? Color.white : GetOptionPreviewColor(cat.options[i]);
+                thumbnailImages[i].preserveAspect = stateSprite != null;
+                ApplyMaterialOptionImageSize(i, false, stateSprite != null);
+                thumbnailButtons[i].gameObject.SetActive(true);
+            }
+            else
+            {
+                thumbnailButtons[i].gameObject.SetActive(false);
+            }
+
+            if (selectionMarkers != null && i < selectionMarkers.Length && selectionMarkers[i] != null)
+                selectionMarkers[i].SetActive(false);
+
+            if (optionNameLabels != null && i < optionNameLabels.Length && optionNameLabels[i] != null)
+            {
+                bool hasOptionName = i < cat.options.Length
+                                  && cat.options[i] != null
+                                  && !string.IsNullOrEmpty(cat.options[i].optionName);
+                optionNameLabels[i].text = hasOptionName ? cat.options[i].optionName : "";
+            }
+        }
+
+        // ?꾨━酉? 泥??듭뀡?쇰줈 珥덇린??
+        if (cat.options.Length > 0 && cat.options[0] != null && cat.options[0].sprite != null)
+        {
+            if (previewImage != null) previewImage.sprite = cat.options[0].sprite;
+        }
+
+        // ?쇰꺼
+        if (categoryTitleLabel != null) categoryTitleLabel.text = $"원하는 {cat.categoryName}를 선택하세요.";
+        if (selectedNameLabel != null) selectedNameLabel.text = "";
+        if (selectedEnglishLabel != null) selectedEnglishLabel.text = "";
+        UpdateTagPills(cat, GetFirstValidOption(cat));
+
+        // ?ㅼ쓬 踰꾪듉? ?좏깮 ?꾧퉴吏?鍮꾪솢??
+        if (nextButton != null) nextButton.interactable = false;
+
+        UpdateDots();
+
+        if (previewFirstOptionOnCategoryLoad)
+            PreviewFirstValidOption(cat);
+    }
+
+    void OnThumbnailClicked(int thumbnailIndex)
+    {
+        var cat = categories[currentCategoryIndex];
+        if (thumbnailIndex < 0 || thumbnailIndex >= cat.options.Length) return;
+        if (cat.options[thumbnailIndex] == null) return;
+        if (cat.options[thumbnailIndex].sprite == null
+            && cat.options[thumbnailIndex].material3D == null
+            && cat.options[thumbnailIndex].optionPrefab == null) return;
+
+        cat.selectedIndex = thumbnailIndex;
+        if (previewImage != null) previewImage.sprite = cat.options[thumbnailIndex].sprite;
+
+        // 3D 모델 머티리얼 swap
+        ApplyMaterialToShowcase(cat.options[thumbnailIndex]);
+        ApplyMaterialToActualTargetsOnPreview(cat, cat.options[thumbnailIndex]);
+
+        for (int i = 0; i < selectionMarkers.Length; i++)
+        {
+            if (selectionMarkers[i] != null)
+                selectionMarkers[i].SetActive(i == thumbnailIndex);
+        }
+        ApplyMaterialOptionSelectionSprites(cat, thumbnailIndex);
+
+        if (selectedNameLabel != null)
+            selectedNameLabel.text = cat.options[thumbnailIndex].optionName;
+        if (selectedEnglishLabel != null)
+            selectedEnglishLabel.text = GetEnglishSubtitle(cat.options[thumbnailIndex].optionName);
+        UpdateTagPills(cat, cat.options[thumbnailIndex]);
+
+        if (nextButton != null) nextButton.interactable = true;
+    }
+
+    void PreviewFirstValidOption(MaterialCategory category)
+    {
+        if (category == null || category.options == null) return;
+
+        MaterialOption firstValid = GetFirstValidOption(category);
+        if (firstValid != null)
+        {
+            ShowOptionOnShowcase(firstValid);
+            if (selectedNameLabel != null)
+                selectedNameLabel.text = firstValid.optionName;
+            if (selectedEnglishLabel != null)
+                selectedEnglishLabel.text = GetEnglishSubtitle(firstValid.optionName);
+            UpdateTagPills(category, firstValid);
+            return;
+        }
+
+        RestoreDefaultShowcase();
+        UpdateTagPills(category, null);
+    }
+
+    MaterialOption GetFirstValidOption(MaterialCategory category)
+    {
+        if (category == null || category.options == null) return null;
+
+        for (int i = 0; i < category.options.Length; i++)
+        {
+            MaterialOption option = category.options[i];
+            if (option == null) continue;
+            if (option.material3D == null && option.optionPrefab == null && option.sprite == null) continue;
+            return option;
+        }
+
+        return null;
+    }
+
+    void OnNextPressed()
+    {
+        var cat = categories[currentCategoryIndex];
+        if (cat.selectedIndex < 0) return;
+
+        Selections[cat.categoryName] = cat.options[cat.selectedIndex];
+        ApplyMaterialToActualTargets(cat, cat.options[cat.selectedIndex]);
+        Debug.Log($"[MaterialSelect] {cat.categoryName} ?좏깮: {cat.options[cat.selectedIndex].optionName}");
+
+        int nextIndex = currentCategoryIndex + 1;
+
+        if (nextIndex >= categories.Length)
+        {
+            // 紐⑤뱺 移댄뀒怨좊━ ?꾨즺
+            Debug.Log("[MaterialSelect] 紐⑤뱺 遺?먯옱 ?좏깮 ?꾨즺");
+            onAllSelectionsComplete?.Invoke();
+
+            if (ScenarioManager.Instance != null)
+                ScenarioManager.Instance.AdvancePhase();
+            return;
+        }
+
+        LoadCategory(nextIndex);
+    }
+
+    void UpdateDots()
+    {
+        if (categoryDots == null) return;
+        for (int i = 0; i < categoryDots.Length; i++)
+        {
+            if (categoryDots[i] == null) continue;
+            string categoryName = i < categories.Length && categories[i] != null ? categories[i].categoryName : "";
+            Sprite stateSprite = GetCategoryStateSprite(categoryName, i == currentCategoryIndex);
+            if (stateSprite != null)
+            {
+                categoryDots[i].sprite = stateSprite;
+                categoryDots[i].color = Color.white;
+                categoryDots[i].preserveAspect = true;
+                ApplyCategoryDotSize(categoryDots[i], i == currentCategoryIndex);
+            }
+            else
+            {
+                categoryDots[i].color = (i == currentCategoryIndex) ? dotActive : dotInactive;
+            }
+        }
+    }
+
+    void ApplyMaterialOptionSelectionSprites(MaterialCategory cat, int selectedIndex)
+    {
+        if (cat == null || thumbnailImages == null) return;
+
+        for (int i = 0; i < thumbnailImages.Length; i++)
+        {
+            if (thumbnailImages[i] == null) continue;
+            if (cat.options == null || i >= cat.options.Length || cat.options[i] == null) continue;
+
+            bool selected = i == selectedIndex;
+            Sprite sprite = GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, selected);
+            if (sprite == null) continue;
+
+            thumbnailImages[i].sprite = sprite;
+            thumbnailImages[i].color = Color.white;
+            thumbnailImages[i].preserveAspect = true;
+            ApplyMaterialOptionImageSize(i, selected, true);
+        }
+    }
+
+    void ApplyMaterialOptionImageSize(int index, bool selected, bool usesStateSprite)
+    {
+        if (!usesStateSprite || thumbnailImages == null || index < 0 || index >= thumbnailImages.Length) return;
+        if (thumbnailImages[index] == null) return;
+
+        RectTransform rt = thumbnailImages[index].rectTransform;
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = selected ? new Vector2(118f, 118f) : new Vector2(78f, 78f);
+
+        Transform swatch = thumbnailImages[index].transform.parent;
+        if (swatch != null)
+        {
+            RectTransform swatchRT = swatch.GetComponent<RectTransform>();
+            if (swatchRT != null)
+                swatchRT.sizeDelta = selected ? new Vector2(118f, 118f) : new Vector2(78f, 78f);
+
+            Mask mask = swatch.GetComponent<Mask>();
+            if (mask != null) mask.enabled = false;
+
+            Outline outline = swatch.GetComponent<Outline>();
+            if (outline != null) outline.enabled = false;
+
+            Image swatchImage = swatch.GetComponent<Image>();
+            if (swatchImage != null)
+                swatchImage.color = new Color(1f, 1f, 1f, 0f);
+        }
+    }
+
+    void ApplyWoodOptionLineSprites()
+    {
+        Sprite lineSprite = LoadFigmaSprite("wood_option_line");
+        if (lineSprite == null) return;
+
+        Transform optionsRail = FindChildRecursive(transform, "OptionRail_Right");
+        if (optionsRail == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+                optionsRail = FindChildRecursive(canvas.transform, "OptionRail_Right");
+        }
+        if (optionsRail == null) return;
+
+        for (int i = 1; i <= 2; i++)
+        {
+            Transform stem = FindChildRecursive(optionsRail, $"OptionStem_{i}");
+            if (stem == null) continue;
+
+            Image image = stem.GetComponent<Image>();
+            if (image == null) continue;
+
+            image.sprite = lineSprite;
+            image.color = Color.white;
+            image.preserveAspect = false;
+
+            RectTransform rt = stem.GetComponent<RectTransform>();
+            if (rt != null)
+                rt.sizeDelta = new Vector2(2f, 104f);
+        }
+    }
+
+    void ApplyCategoryIconSprites()
+    {
+        Transform categoryRail = FindChildRecursive(transform, "CategoryRail_Left");
+        if (categoryRail == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+                categoryRail = FindChildRecursive(canvas.transform, "CategoryRail_Left");
+        }
+        if (categoryRail == null) return;
+
+        Transform oldBadge = FindChildRecursive(categoryRail, "CategoryBadge_Wood");
+        if (oldBadge != null) oldBadge.gameObject.SetActive(false);
+
+        ApplyCategoryLineSprites(categoryRail);
+
+        for (int i = 0; i < categoryDots.Length; i++)
+        {
+            if (categoryDots[i] == null) continue;
+
+            Transform label = FindChildRecursive(categoryRail, $"CategoryLabel_{i + 1}");
+            if (label != null) label.gameObject.SetActive(true);
+
+            categoryDots[i].gameObject.SetActive(true);
+            ApplyCategoryDotSize(categoryDots[i], i == currentCategoryIndex);
+        }
+
+        UpdateDots();
+    }
+
+    void ApplyCategoryDotSize(Image dot, bool active)
+    {
+        if (dot == null) return;
+
+        RectTransform rt = dot.rectTransform;
+        rt.sizeDelta = active ? new Vector2(79f, 79f) : new Vector2(66f, 66f);
+    }
+
+    void ApplyCategoryLineSprites(Transform categoryRail)
+    {
+        if (categoryRail == null) return;
+
+        Sprite lineSprite = LoadFigmaSprite("category_line");
+        if (lineSprite == null) return;
+
+        for (int i = 1; i <= 2; i++)
+        {
+            Transform line = FindChildRecursive(categoryRail, $"CategoryLine_{i}");
+            if (line == null) continue;
+
+            Image image = line.GetComponent<Image>();
+            if (image == null) continue;
+
+            image.sprite = lineSprite;
+            image.color = Color.white;
+            image.preserveAspect = false;
+        }
+    }
+
+    private static Color GetOptionPreviewColor(MaterialOption option)
+    {
+        if (option == null || option.material3D == null) return Color.white;
+
+        Material material = option.material3D;
+        if (GetMaterialTexture(material) != null) return Color.white;
+        if (material.HasProperty("_BaseColor")) return material.GetColor("_BaseColor");
+        if (material.HasProperty("_Color")) return material.GetColor("_Color");
+        return Color.white;
+    }
+
+    private static Sprite GetOptionPreviewSprite(MaterialOption option)
+    {
+        if (option == null) return CreateCircleSprite(96, Color.white);
+        if (option.sprite != null) return option.sprite;
+
+        Texture2D texture = GetMaterialTexture(option.material3D);
+        if (texture == null) return CreateCircleSprite(96, Color.white);
+
+        if (TexturePreviewSprites.TryGetValue(texture, out Sprite cached) && cached != null)
+            return cached;
+
+        Sprite sprite = Sprite.Create(
+            texture,
+            new Rect(0, 0, texture.width, texture.height),
+            new Vector2(0.5f, 0.5f),
+            100f
+        );
+        TexturePreviewSprites[texture] = sprite;
+        return sprite;
+    }
+
+    private static Sprite GetFigmaBackgroundSprite(string categoryName)
+    {
+        if (string.IsNullOrEmpty(categoryName)) return LoadFigmaSprite("bg_wood");
+        if (categoryName.Contains("수막새")) return LoadFigmaSprite("bg_sumaksae");
+        return LoadFigmaSprite("bg_wood");
+    }
+
+    private static Sprite GetFigmaOptionSprite(string categoryName, string optionName)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (!string.IsNullOrEmpty(categoryName) && categoryName.Contains("수막새"))
+        {
+            if (optionName.Contains("연화")) return LoadFigmaSprite("sumaksae_yeonhwa");
+            if (optionName.Contains("보상")) return LoadFigmaSprite("sumaksae_bosanghwa");
+            if (optionName.Contains("대원사")) return LoadFigmaSprite("sumaksae_daewonsa");
+        }
+
+        if (optionName.Contains("밤")) return LoadFigmaSprite("wood_chestnut");
+        if (optionName.Contains("느티")) return LoadFigmaSprite("wood_zelkova");
+        if (optionName.Contains("소나")) return LoadFigmaSprite("wood_pine");
+
+        return null;
+    }
+
+    private static Sprite GetCategoryStateSprite(string categoryName, bool active)
+    {
+        if (string.IsNullOrEmpty(categoryName)) return null;
+
+        string suffix = active ? "active" : "inactive";
+        if (categoryName.Contains("목재")) return LoadFigmaSprite($"category_wood_{suffix}");
+        if (categoryName.Contains("수막새") || categoryName.Contains("문양")) return LoadFigmaSprite($"category_sumaksae_{suffix}");
+
+        return null;
+    }
+
+    private static Sprite GetMaterialOptionStateSprite(string categoryName, string optionName, bool selected)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (optionName.Contains("느티")) return LoadFigmaSprite("wood_zelkova");
+        if (optionName.Contains("밤")) return LoadFigmaSprite("wood_chestnut");
+        if (optionName.Contains("소나")) return LoadFigmaSprite("wood_pine");
+
+        string suffix = selected ? "selected" : "idle";
+
+        if (optionName.Contains("연화")) return LoadFigmaSprite($"sumaksae_yeonhwa_{suffix}");
+        if (optionName.Contains("보상")) return LoadFigmaSprite($"sumaksae_bosanghwa_{suffix}");
+        if (optionName.Contains("대원사")) return LoadFigmaSprite($"sumaksae_daewonsa_{suffix}");
+
+        return null;
+    }
+
+    private static Sprite LoadFigmaSprite(string resourceName)
+    {
+        if (string.IsNullOrEmpty(resourceName)) return null;
+
+        string path = $"MaterialSelectFigma/{resourceName}";
+        Texture2D texture = Resources.Load<Texture2D>(path);
+        if (texture == null) return null;
+
+        if (TexturePreviewSprites.TryGetValue(texture, out Sprite cached) && cached != null)
+            return cached;
+
+        Sprite sprite = Sprite.Create(
+            texture,
+            new Rect(0, 0, texture.width, texture.height),
+            new Vector2(0.5f, 0.5f),
+            100f
+        );
+        TexturePreviewSprites[texture] = sprite;
+        return sprite;
+    }
+
+
+    private static Texture2D GetMaterialTexture(Material material)
+    {
+        if (material == null) return null;
+
+        Texture texture = null;
+        if (material.HasProperty("_BaseMap")) texture = material.GetTexture("_BaseMap");
+        if (texture == null && material.HasProperty("_MainTex")) texture = material.GetTexture("_MainTex");
+        if (texture == null && material.mainTexture != null) texture = material.mainTexture;
+
+        return texture as Texture2D;
+    }
+
+    // ─────────────────────────────────────────────────
+    // Editor — UI 자동 생성기
+    // ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// 우클릭 → "Build Default UI"로 호출. 이 컨트롤러가 부착된 GameObject 부모에
+    /// Screen-Space Canvas와 미니멀 UI 전체를 생성하고, 컨트롤러 필드들을 자동 연결.
+    /// </summary>
+    [ContextMenu("Build Default UI")]
+    public void BuildDefaultUI()
+    {
+        // 1. Canvas 확보
+        Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
+        if (canvas == null)
+        {
+            var canvasGO = new GameObject("Canvas",
+                typeof(RectTransform),
+                typeof(Canvas),
+                typeof(CanvasScaler),
+                typeof(GraphicRaycaster));
+            canvas = canvasGO.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvasGO.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+        }
+
+        // 2. 루트 패널
+        var root = CreateUI("MaterialSelect_UI", canvas.transform, new Color(0.96f, 0.94f, 0.88f, 0f), stretchToParent: true);
+
+        // 3. 타이틀
+        var titleGO = CreateText(root.transform, "Title", "재료를 골라주세요", 56, FontStyle.Bold);
+        AnchorTop(titleGO.GetComponent<RectTransform>(), 80, 600, 100);
+
+        // 4. 카테고리 dot (좌측)
+        var dotsParent = CreateUI("CategoryDots", root.transform, Color.clear);
+        var dotsRT = dotsParent.GetComponent<RectTransform>();
+        dotsRT.anchorMin = new Vector2(0f, 1f);
+        dotsRT.anchorMax = new Vector2(0f, 1f);
+        dotsRT.pivot = new Vector2(0f, 1f);
+        dotsRT.anchoredPosition = new Vector2(80, -100);
+        dotsRT.sizeDelta = new Vector2(40, 200);
+
+        var hLayout = dotsParent.AddComponent<VerticalLayoutGroup>();
+        hLayout.spacing = 20;
+        hLayout.childForceExpandHeight = false;
+        hLayout.childForceExpandWidth = false;
+
+        Image[] dots = new Image[3];
+        for (int i = 0; i < 3; i++)
+        {
+            var dot = CreateUI($"Dot{i + 1}", dotsParent.transform, dotInactive);
+            var dotRT = dot.GetComponent<RectTransform>();
+            dotRT.sizeDelta = new Vector2(20, 20);
+            dots[i] = dot.GetComponent<Image>();
+        }
+        categoryDots = dots;
+
+        // 5. 좌측 카테고리 라벨
+        var catLabelGO = CreateText(root.transform, "CategoryTitleLabel", "수막새 문양", 32, FontStyle.Normal);
+        var catLabelRT = catLabelGO.GetComponent<RectTransform>();
+        catLabelRT.anchorMin = new Vector2(0f, 1f);
+        catLabelRT.anchorMax = new Vector2(0f, 1f);
+        catLabelRT.pivot = new Vector2(0f, 1f);
+        catLabelRT.anchoredPosition = new Vector2(140, -100);
+        catLabelRT.sizeDelta = new Vector2(300, 60);
+        categoryTitleLabel = catLabelGO.GetComponent<Text>();
+
+        // 6. 우측 썸네일 패널
+        var thumbsParent = CreateUI("ThumbnailPanel", root.transform, new Color(1f, 1f, 1f, 0.05f));
+        var thumbsRT = thumbsParent.GetComponent<RectTransform>();
+        thumbsRT.anchorMin = new Vector2(1f, 0.5f);
+        thumbsRT.anchorMax = new Vector2(1f, 0.5f);
+        thumbsRT.pivot = new Vector2(1f, 0.5f);
+        thumbsRT.anchoredPosition = new Vector2(-80, 0);
+        thumbsRT.sizeDelta = new Vector2(180, 600);
+
+        var thumbsLayout = thumbsParent.AddComponent<VerticalLayoutGroup>();
+        thumbsLayout.spacing = 30;
+        thumbsLayout.padding = new RectOffset(20, 20, 20, 20);
+        thumbsLayout.childForceExpandHeight = false;
+        thumbsLayout.childForceExpandWidth = false;
+        thumbsLayout.childAlignment = TextAnchor.MiddleCenter;
+
+        Button[] btns = new Button[3];
+        Image[] imgs = new Image[3];
+        GameObject[] markers = new GameObject[3];
+
+        for (int i = 0; i < 3; i++)
+        {
+            // 버튼 = Image + Button + 자식 SelectionMarker
+            var btnGO = CreateUI($"Thumb{i + 1}", thumbsParent.transform, Color.white);
+            var btnRT = btnGO.GetComponent<RectTransform>();
+            btnRT.sizeDelta = new Vector2(140, 140);
+
+            var btnImg = btnGO.GetComponent<Image>();
+            btnImg.color = new Color(0.85f, 0.82f, 0.75f, 1f);
+            var btn = btnGO.AddComponent<Button>();
+            btn.targetGraphic = btnImg;
+
+            // SelectionMarker (테두리 표시)
+            var marker = CreateUI($"SelectionMarker{i + 1}", btnGO.transform, Color.clear);
+            var markerRT = marker.GetComponent<RectTransform>();
+            markerRT.anchorMin = Vector2.zero;
+            markerRT.anchorMax = Vector2.one;
+            markerRT.offsetMin = new Vector2(-6, -6);
+            markerRT.offsetMax = new Vector2(6, 6);
+            var markerImg = marker.GetComponent<Image>();
+            markerImg.color = new Color(1f, 0.85f, 0.2f, 1f);   // 골드 외곽
+            // 단색 사각형이면 충분; 더 디테일하면 나중에 outline 시킴
+            marker.SetActive(false);
+
+            btns[i] = btn;
+            imgs[i] = btnImg;
+            markers[i] = marker;
+        }
+        thumbnailButtons = btns;
+        thumbnailImages = imgs;
+        selectionMarkers = markers;
+
+        // 7. 좌측 큰 PreviewImage (선택 시 미리보기)
+        var prevGO = CreateUI("PreviewImage", root.transform, new Color(1f, 1f, 1f, 0.1f));
+        var prevRT = prevGO.GetComponent<RectTransform>();
+        prevRT.anchorMin = new Vector2(0f, 0.5f);
+        prevRT.anchorMax = new Vector2(0f, 0.5f);
+        prevRT.pivot = new Vector2(0f, 0.5f);
+        prevRT.anchoredPosition = new Vector2(80, -50);
+        prevRT.sizeDelta = new Vector2(280, 280);
+        previewImage = prevGO.GetComponent<Image>();
+
+        // 8. 선택된 옵션 이름 라벨
+        var nameGO = CreateText(root.transform, "SelectedNameLabel", "", 28, FontStyle.Italic);
+        var nameRT = nameGO.GetComponent<RectTransform>();
+        nameRT.anchorMin = new Vector2(0.5f, 0f);
+        nameRT.anchorMax = new Vector2(0.5f, 0f);
+        nameRT.pivot = new Vector2(0.5f, 0f);
+        nameRT.anchoredPosition = new Vector2(0, 180);
+        nameRT.sizeDelta = new Vector2(600, 50);
+        selectedNameLabel = nameGO.GetComponent<Text>();
+
+        // 9. 다음 버튼
+        var nextGO = CreateUI("NextButton", root.transform, new Color(0.1f, 0.1f, 0.12f, 1f));
+        var nextRT = nextGO.GetComponent<RectTransform>();
+        nextRT.anchorMin = new Vector2(0.5f, 0f);
+        nextRT.anchorMax = new Vector2(0.5f, 0f);
+        nextRT.pivot = new Vector2(0.5f, 0f);
+        nextRT.anchoredPosition = new Vector2(0, 100);
+        nextRT.sizeDelta = new Vector2(220, 64);
+
+        var nextImg = nextGO.GetComponent<Image>();
+        var nextBtn = nextGO.AddComponent<Button>();
+        nextBtn.targetGraphic = nextImg;
+        var nextTextGO = CreateText(nextGO.transform, "Text", "다음", 26, FontStyle.Bold);
+        var nextTextRT = nextTextGO.GetComponent<RectTransform>();
+        nextTextRT.anchorMin = Vector2.zero;
+        nextTextRT.anchorMax = Vector2.one;
+        nextTextRT.offsetMin = Vector2.zero;
+        nextTextRT.offsetMax = Vector2.zero;
+        nextTextGO.GetComponent<Text>().color = Color.white;
+        nextTextGO.GetComponent<Text>().alignment = TextAnchor.MiddleCenter;
+        nextButton = nextBtn;
+
+        Debug.Log("[MaterialSelect] Build Default UI 완료. Inspector에서 옵션·머티리얼·3D 모델 연결하세요.");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+    }
+
+    /// <summary>
+    /// Builds a reference-style material picker:
+    /// center is left open for the 3D showcase camera, with category nodes on
+    /// the left and selectable option nodes on the right. A LeapUIPinchSelector
+    /// is added to the Canvas so pinch gestures can click the UI buttons.
+    /// </summary>
+    [ContextMenu("Build Reference UI (Camera + Leap Pinch)")]
+    public void BuildReferenceUI()
+    {
+        referenceTextColor = Color.black;
+        referenceMutedTextColor = new Color(0f, 0f, 0f, 0.5f);
+        referencePanelColor = new Color(1f, 1f, 1f, 0f);
+        referenceLineColor = new Color(0f, 0f, 0f, 0.35f);
+        referenceGoldColor = Color.black;
+        dimBackdropColor = new Color(1f, 1f, 1f, 0.62f);
+
+        Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
+        if (canvas == null)
+        {
+            var canvasGO = new GameObject("MaterialSelect_Canvas",
+                typeof(RectTransform),
+                typeof(Canvas),
+                typeof(CanvasScaler),
+                typeof(GraphicRaycaster));
+            canvas = canvasGO.GetComponent<Canvas>();
+        }
+
+        canvas.renderMode = RenderMode.ScreenSpaceCamera;
+        canvas.worldCamera = Camera.main;
+        canvas.planeDistance = 1f;
+        ConfigureReferenceCameraBackground(canvas.worldCamera);
+
+        var scaler = canvas.GetComponent<CanvasScaler>();
+        if (scaler == null) scaler = canvas.gameObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.matchWidthOrHeight = 0.5f;
+
+        if (canvas.GetComponent<GraphicRaycaster>() == null)
+            canvas.gameObject.AddComponent<GraphicRaycaster>();
+
+        Transform oldRoot = canvas.transform.Find("MaterialSelect_ReferenceUI");
+        if (oldRoot != null)
+        {
+            if (Application.isPlaying) Destroy(oldRoot.gameObject);
+            else DestroyImmediate(oldRoot.gameObject);
+        }
+
+        var root = CreateUI("MaterialSelect_ReferenceUI", canvas.transform, new Color(1f, 1f, 1f, 0f), stretchToParent: true);
+        root.GetComponent<Image>().raycastTarget = false;
+
+        var figmaBg = CreateUI("FigmaBackgroundImage", root.transform, Color.white, stretchToParent: true);
+        figmaBg.transform.SetAsFirstSibling();
+        figmaBackgroundImage = figmaBg.GetComponent<Image>();
+        figmaBackgroundImage.sprite = LoadFigmaSprite("bg_wood");
+        figmaBackgroundImage.type = Image.Type.Simple;
+        figmaBackgroundImage.preserveAspect = false;
+        figmaBackgroundImage.color = new Color(1f, 1f, 1f, 0.3f);
+        figmaBackgroundImage.raycastTarget = false;
+
+        GameObject backdrop = null;
+        if (buildDimBackdrop)
+        {
+            backdrop = CreateUI("ReferenceDimBackdrop", root.transform, dimBackdropColor, stretchToParent: true);
+            backdrop.transform.SetSiblingIndex(1);
+            backdrop.GetComponent<Image>().raycastTarget = false;
+        }
+
+        var frame = CreateUI("ReferenceFrame", root.transform, new Color(1f, 1f, 1f, 0.18f), stretchToParent: true);
+        if (backdrop != null) backdrop.transform.SetSiblingIndex(1);
+        frame.GetComponent<Image>().raycastTarget = false;
+        var frameOutline = frame.AddComponent<Outline>();
+        frameOutline.effectColor = new Color(1f, 1f, 1f, 0.08f);
+        frameOutline.effectDistance = new Vector2(1f, -1f);
+
+        var titleGO = CreateText(root.transform, "Title", "원하는 목재를 선택하세요.", 42, FontStyle.Normal);
+        var title = titleGO.GetComponent<Text>();
+        title.color = referenceTextColor;
+        AnchorTop(titleGO.GetComponent<RectTransform>(), 72, 720, 64);
+        categoryTitleLabel = title;
+
+        var hintGO = CreateText(root.transform, "SelectedEnglishLabel", "", 20, FontStyle.Normal);
+        var hintRT = hintGO.GetComponent<RectTransform>();
+        hintRT.anchorMin = new Vector2(0.5f, 1f);
+        hintRT.anchorMax = new Vector2(0.5f, 1f);
+        hintRT.pivot = new Vector2(0.5f, 1f);
+        hintRT.anchoredPosition = new Vector2(0, -220);
+        hintRT.sizeDelta = new Vector2(520, 40);
+        hintGO.GetComponent<Text>().color = referenceMutedTextColor;
+        selectedEnglishLabel = hintGO.GetComponent<Text>();
+
+        var categoryRail = CreateUI("CategoryRail_Left", root.transform, Color.clear);
+        var categoryRT = categoryRail.GetComponent<RectTransform>();
+        categoryRT.anchorMin = new Vector2(0f, 0.5f);
+        categoryRT.anchorMax = new Vector2(0f, 0.5f);
+        categoryRT.pivot = new Vector2(0f, 0.5f);
+        categoryRT.anchoredPosition = new Vector2(180, 8);
+        categoryRT.sizeDelta = new Vector2(270, 440);
+
+        Image[] dots = new Image[3];
+        Text[] categoryLabels = new Text[3];
+        string[] categoryFallbacks = { "목재", "문양", "창호" };
+        for (int i = 0; i < 3; i++)
+        {
+            float y = 146f - i * 146f;
+            var labelGO = CreateText(categoryRail.transform, $"CategoryLabel_{i + 1}", categoryFallbacks[i], 22, FontStyle.Bold);
+            var labelRT = labelGO.GetComponent<RectTransform>();
+            labelRT.anchorMin = new Vector2(0f, 0.5f);
+            labelRT.anchorMax = new Vector2(0f, 0.5f);
+            labelRT.pivot = new Vector2(0f, 0.5f);
+            labelRT.anchoredPosition = new Vector2(-12, y);
+            labelRT.sizeDelta = new Vector2(92, 48);
+            labelGO.GetComponent<Text>().alignment = TextAnchor.MiddleRight;
+            labelGO.GetComponent<Text>().color = referenceTextColor;
+            categoryLabels[i] = labelGO.GetComponent<Text>();
+
+            var dotGO = CreateUI($"CategoryDot_{i + 1}", categoryRail.transform, new Color(0.04f, 0.06f, 0.065f, 0.88f));
+            var dotRT = dotGO.GetComponent<RectTransform>();
+            dotRT.anchorMin = new Vector2(0f, 0.5f);
+            dotRT.anchorMax = new Vector2(0f, 0.5f);
+            dotRT.pivot = new Vector2(0.5f, 0.5f);
+            dotRT.anchoredPosition = new Vector2(120, y);
+            dotRT.sizeDelta = new Vector2(i == 1 ? 70 : 58, i == 1 ? 70 : 58);
+            dots[i] = dotGO.GetComponent<Image>();
+            dots[i].sprite = CreateCircleSprite(64, Color.white);
+            var dotOutline = dotGO.AddComponent<Outline>();
+            dotOutline.effectColor = new Color(0f, 0f, 0f, 0.22f);
+            dotOutline.effectDistance = new Vector2(1f, -1f);
+
+            var lineGO = CreateUI($"CategoryLine_{i + 1}", categoryRail.transform, referenceLineColor);
+            var lineRT = lineGO.GetComponent<RectTransform>();
+            lineRT.anchorMin = new Vector2(0f, 0.5f);
+            lineRT.anchorMax = new Vector2(0f, 0.5f);
+            lineRT.pivot = new Vector2(0.5f, 0.5f);
+            lineRT.anchoredPosition = new Vector2(120, y - 62f);
+            lineRT.sizeDelta = new Vector2(2, 86);
+            if (i == 2) lineGO.SetActive(false);
+        }
+        categoryDots = dots;
+        categoryRailLabels = categoryLabels;
+
+        var optionsRail = CreateUI("OptionRail_Right", root.transform, Color.clear);
+        var optionsRT = optionsRail.GetComponent<RectTransform>();
+        optionsRT.anchorMin = new Vector2(1f, 0.5f);
+        optionsRT.anchorMax = new Vector2(1f, 0.5f);
+        optionsRT.pivot = new Vector2(1f, 0.5f);
+        optionsRT.anchoredPosition = new Vector2(-170, 0);
+        optionsRT.sizeDelta = new Vector2(360, 520);
+
+        var optionsPanel = CreateUI("OptionPanel_Backdrop", optionsRail.transform, referencePanelColor);
+        var optionsPanelRT = optionsPanel.GetComponent<RectTransform>();
+        optionsPanelRT.anchorMin = new Vector2(0f, 0f);
+        optionsPanelRT.anchorMax = new Vector2(1f, 1f);
+        optionsPanelRT.offsetMin = new Vector2(0f, -16f);
+        optionsPanelRT.offsetMax = new Vector2(0f, 16f);
+        optionsPanel.transform.SetAsFirstSibling();
+        optionsPanel.GetComponent<Image>().raycastTarget = false;
+        optionsPanel.SetActive(false);
+
+        var panelTitle = CreateText(optionsRail.transform, "OptionPanelTitle", "재료 선택", 21, FontStyle.Bold);
+        var panelTitleRT = panelTitle.GetComponent<RectTransform>();
+        panelTitleRT.anchorMin = new Vector2(0f, 1f);
+        panelTitleRT.anchorMax = new Vector2(0f, 1f);
+        panelTitleRT.pivot = new Vector2(0f, 1f);
+        panelTitleRT.anchoredPosition = new Vector2(34, -24);
+        panelTitleRT.sizeDelta = new Vector2(220, 44);
+        panelTitle.GetComponent<Text>().alignment = TextAnchor.MiddleLeft;
+        panelTitle.GetComponent<Text>().color = Color.clear;
+
+        Button[] btns = new Button[3];
+        Image[] imgs = new Image[3];
+        GameObject[] markers = new GameObject[3];
+        Text[] optionLabels = new Text[3];
+
+        for (int i = 0; i < 3; i++)
+        {
+            float y = 160f - i * 160f;
+
+            var lineGO = CreateUI($"OptionStem_{i + 1}", optionsRail.transform, new Color(0f, 0f, 0f, 0.28f));
+            var lineRT = lineGO.GetComponent<RectTransform>();
+            lineRT.anchorMin = new Vector2(1f, 0.5f);
+            lineRT.anchorMax = new Vector2(1f, 0.5f);
+            lineRT.pivot = new Vector2(0.5f, 0.5f);
+            lineRT.anchoredPosition = new Vector2(-168, y - 78f);
+            lineRT.sizeDelta = new Vector2(2, 104);
+            if (i == 2) lineGO.SetActive(false);
+            else
+            {
+                Sprite lineSprite = LoadFigmaSprite("wood_option_line");
+                if (lineSprite != null)
+                {
+                    Image lineImage = lineGO.GetComponent<Image>();
+                    lineImage.sprite = lineSprite;
+                    lineImage.color = Color.white;
+                    lineImage.preserveAspect = false;
+                }
+            }
+
+            var btnGO = CreateUI($"OptionNode_{i + 1}", optionsRail.transform, new Color(1f, 1f, 1f, 0f));
+            var btnRT = btnGO.GetComponent<RectTransform>();
+            btnRT.anchorMin = new Vector2(1f, 0.5f);
+            btnRT.anchorMax = new Vector2(1f, 0.5f);
+            btnRT.pivot = new Vector2(0.5f, 0.5f);
+            btnRT.anchoredPosition = new Vector2(-150, y);
+            btnRT.sizeDelta = new Vector2(300, 118);
+
+            var cardImg = btnGO.GetComponent<Image>();
+            cardImg.color = new Color(1f, 1f, 1f, 0f);
+            cardImg.sprite = CreateRoundedRectSprite(48, 16, Color.white);
+            cardImg.type = Image.Type.Sliced;
+            var cardOutline = btnGO.AddComponent<Outline>();
+            cardOutline.effectColor = new Color(1f, 1f, 1f, 0f);
+            cardOutline.effectDistance = new Vector2(1f, -1f);
+
+            var btn = btnGO.AddComponent<Button>();
+            btn.targetGraphic = null;
+            var colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1f, 0.88f, 0.55f, 1f);
+            colors.pressedColor = new Color(1f, 0.9f, 0.42f, 1f);
+            colors.selectedColor = new Color(1f, 0.82f, 0.42f, 1f);
+            btn.colors = colors;
+
+            var marker = CreateUI($"SelectionRing_{i + 1}", btnGO.transform, Color.black);
+            var markerRT = marker.GetComponent<RectTransform>();
+            markerRT.anchorMin = new Vector2(0f, 0.5f);
+            markerRT.anchorMax = new Vector2(0f, 0.5f);
+            markerRT.pivot = new Vector2(0.5f, 0.5f);
+            markerRT.anchoredPosition = new Vector2(54, 0);
+            markerRT.sizeDelta = new Vector2(120, 120);
+            Image markerImage = marker.GetComponent<Image>();
+            markerImage.sprite = CreateCircleSprite(256, Color.white);
+            marker.GetComponent<Image>().raycastTarget = false;
+            marker.SetActive(false);
+
+            var swatchGO = CreateUI($"OptionSwatch_{i + 1}", btnGO.transform, Color.white);
+            var swatchRT = swatchGO.GetComponent<RectTransform>();
+            swatchRT.anchorMin = new Vector2(0f, 0.5f);
+            swatchRT.anchorMax = new Vector2(0f, 0.5f);
+            swatchRT.pivot = new Vector2(0.5f, 0.5f);
+            swatchRT.anchoredPosition = new Vector2(54, 0);
+            swatchRT.sizeDelta = new Vector2(i == 0 ? 104 : 80, i == 0 ? 104 : 80);
+            var mask = swatchGO.AddComponent<Mask>();
+            mask.showMaskGraphic = true;
+            var swatchMaskImage = swatchGO.GetComponent<Image>();
+            swatchMaskImage.sprite = CreateCircleSprite(256, Color.white);
+            swatchMaskImage.color = Color.white;
+            swatchMaskImage.raycastTarget = false;
+            var swatchOutline = swatchGO.AddComponent<Outline>();
+            swatchOutline.effectColor = new Color(0f, 0f, 0f, 0.16f);
+            swatchOutline.effectDistance = new Vector2(1f, -1f);
+
+            var textureGO = CreateUI($"OptionSwatchTexture_{i + 1}", swatchGO.transform, Color.white, stretchToParent: true);
+            var img = textureGO.GetComponent<Image>();
+            img.sprite = CreateCircleSprite(256, Color.white);
+            img.preserveAspect = false;
+            img.raycastTarget = false;
+            swatchGO.transform.SetAsLastSibling();
+
+            var labelGO = CreateText(btnGO.transform, $"OptionLabel_{i + 1}", $"Option {i + 1}", 19, FontStyle.Bold);
+            var labelRT = labelGO.GetComponent<RectTransform>();
+            labelRT.anchorMin = new Vector2(0f, 0.5f);
+            labelRT.anchorMax = new Vector2(0f, 0.5f);
+            labelRT.pivot = new Vector2(0f, 0.5f);
+            labelRT.anchoredPosition = new Vector2(142, 0);
+            labelRT.sizeDelta = new Vector2(160, 42);
+            labelGO.GetComponent<Text>().alignment = TextAnchor.MiddleLeft;
+            labelGO.GetComponent<Text>().color = referenceTextColor;
+            optionLabels[i] = labelGO.GetComponent<Text>();
+
+            btns[i] = btn;
+            imgs[i] = img;
+            markers[i] = marker;
+        }
+
+        thumbnailButtons = btns;
+        thumbnailImages = imgs;
+        selectionMarkers = markers;
+        optionNameLabels = optionLabels;
+
+        var selectedGO = CreateText(root.transform, "SelectedNameLabel", "", 36, FontStyle.Bold);
+        var selectedRT = selectedGO.GetComponent<RectTransform>();
+        selectedRT.anchorMin = new Vector2(0.5f, 1f);
+        selectedRT.anchorMax = new Vector2(0.5f, 1f);
+        selectedRT.pivot = new Vector2(0.5f, 1f);
+        selectedRT.anchoredPosition = new Vector2(0, -170);
+        selectedRT.sizeDelta = new Vector2(520, 56);
+        selectedNameLabel = selectedGO.GetComponent<Text>();
+        selectedNameLabel.color = referenceTextColor;
+
+        BuildFigmaTagPills(root.transform);
+
+        var nextGO = CreateUI("NextButton", root.transform, new Color(0.03f, 0.035f, 0.035f, 0.92f));
+        var nextRT = nextGO.GetComponent<RectTransform>();
+        nextRT.anchorMin = new Vector2(0.5f, 0f);
+        nextRT.anchorMax = new Vector2(0.5f, 0f);
+        nextRT.pivot = new Vector2(0.5f, 0f);
+        nextRT.anchoredPosition = new Vector2(0, 44);
+        nextRT.sizeDelta = new Vector2(360, 58);
+        var nextBtn = nextGO.AddComponent<Button>();
+        nextBtn.targetGraphic = nextGO.GetComponent<Image>();
+        var nextOutline = nextGO.AddComponent<Outline>();
+        nextOutline.effectColor = new Color(1f, 1f, 1f, 0.35f);
+        nextOutline.effectDistance = new Vector2(1f, -1f);
+        var nextText = CreateText(nextGO.transform, "Text", "이 재료로 선택하기", 32, FontStyle.Normal);
+        var nextTextRT = nextText.GetComponent<RectTransform>();
+        nextTextRT.anchorMin = Vector2.zero;
+        nextTextRT.anchorMax = Vector2.one;
+        nextTextRT.offsetMin = Vector2.zero;
+        nextTextRT.offsetMax = Vector2.zero;
+        nextText.GetComponent<Text>().alignment = TextAnchor.MiddleCenter;
+        nextText.GetComponent<Text>().color = Color.white;
+        nextButton = nextBtn;
+
+        var cursorGO = CreateUI("LeapPinchCursor", root.transform, new Color(0.05f, 0.85f, 0.78f, 0.85f));
+        var cursorRT = cursorGO.GetComponent<RectTransform>();
+        cursorRT.anchorMin = new Vector2(0.5f, 0.5f);
+        cursorRT.anchorMax = new Vector2(0.5f, 0.5f);
+        cursorRT.pivot = new Vector2(0.5f, 0.5f);
+        cursorRT.sizeDelta = new Vector2(34, 34);
+        var cursorImg = cursorGO.GetComponent<Image>();
+        cursorImg.sprite = CreateCircleSprite(64, Color.white);
+        cursorGO.SetActive(false);
+
+        var selector = canvas.GetComponent<LeapUIPinchSelector>();
+        if (selector == null) selector = canvas.gameObject.AddComponent<LeapUIPinchSelector>();
+        selector.targetCanvas = canvas;
+        selector.raycaster = canvas.GetComponent<GraphicRaycaster>();
+        selector.projectionCamera = Camera.main;
+        selector.cursor = cursorRT;
+        selector.cursorImage = cursorImg;
+
+        previewImage = null;
+
+        ApplyGeneratedTextStyle(root.transform);
+        WireButtons();
+        LoadCategory(0);
+
+        Debug.Log("[MaterialSelect] Reference UI built. Put the 3D showcase object in the center view and assign target3DRenderers/showcaseTransform.");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+    }
+
+    // ─────────────────────────────────────────────────
+    // UI 생성 유틸 (Build Default UI 전용)
+    // ─────────────────────────────────────────────────
+
+    private static GameObject CreateUI(string name, Transform parent, Color bg, bool stretchToParent = false)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        go.transform.SetParent(parent, false);
+        go.GetComponent<Image>().color = bg;
+        if (stretchToParent)
+        {
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+        }
+        return go;
+    }
+
+    private static GameObject CreateText(Transform parent, string name, string text, int size, FontStyle style)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer));
+        go.transform.SetParent(parent, false);
+        var t = go.AddComponent<Text>();
+        t.text = text;
+        t.fontSize = size;
+        t.fontStyle = style;
+        t.alignment = TextAnchor.MiddleCenter;
+        t.color = new Color(0.15f, 0.15f, 0.15f, 1f);
+        // 기본 폰트
+        t.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (t.font == null) t.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        return go;
+    }
+
+    private static string GetEnglishSubtitle(string optionName)
+    {
+        if (string.IsNullOrEmpty(optionName)) return "";
+
+        if (optionName.Contains("밤")) return "Chestnut Tree";
+        if (optionName.Contains("느티")) return "Zelkova Tree";
+        if (optionName.Contains("소나")) return "Pine Tree";
+        if (optionName.Contains("연화")) return "Yeonhwamun\n(Lotus-patterned)";
+        if (optionName.Contains("보상")) return "Bosanghwamun";
+        if (optionName.Contains("대원사")) return "Daewonsa Geungnakjeon";
+
+        return "";
+    }
+
+    void UpdateTagPills(MaterialCategory category, MaterialOption option)
+    {
+        CacheTagPills();
+        Sprite tagSprite = GetOptionTagSprite(option?.optionName);
+        if (tagSprite != null)
+        {
+            ShowTagGroupImage(tagSprite);
+            return;
+        }
+
+        HideTagGroupImage();
+        string[] tags = GetOptionTags(category?.categoryName, option?.optionName);
+
+        float totalWidth = 0f;
+        float gap = 44f;
+        float[] widths = new float[4];
+
+        for (int i = 0; i < tagPillLabels.Length; i++)
+        {
+            if (tagPillLabels[i] == null || tagPillRects[i] == null) continue;
+
+            bool visible = tags != null && i < tags.Length && !string.IsNullOrEmpty(tags[i]);
+            tagPillRects[i].gameObject.SetActive(visible);
+            if (!visible) continue;
+
+            tagPillLabels[i].text = tags[i];
+            widths[i] = Mathf.Clamp(tagPillLabels[i].preferredWidth + 58f, 142f, 260f);
+            totalWidth += widths[i];
+        }
+
+        if (tags == null) return;
+        totalWidth += gap * (tags.Length - 1);
+
+        float x = -totalWidth * 0.5f;
+        for (int i = 0; i < tagPillLabels.Length; i++)
+        {
+            if (tagPillRects[i] == null || !tagPillRects[i].gameObject.activeSelf) continue;
+
+            x += widths[i] * 0.5f;
+            tagPillRects[i].anchoredPosition = new Vector2(x, 196f);
+            tagPillRects[i].sizeDelta = new Vector2(widths[i], 42f);
+            x += widths[i] * 0.5f + gap;
+        }
+    }
+
+    void ShowTagGroupImage(Sprite sprite)
+    {
+        if (sprite == null) return;
+
+        CacheTagPills();
+        for (int i = 0; i < tagPillRects.Length; i++)
+        {
+            if (tagPillRects[i] != null)
+                tagPillRects[i].gameObject.SetActive(false);
+        }
+
+        Image image = GetOrCreateTagGroupImage();
+        if (image == null) return;
+
+        image.gameObject.SetActive(true);
+        image.sprite = sprite;
+        image.color = Color.white;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+
+        RectTransform rt = image.rectTransform;
+        rt.anchorMin = new Vector2(0.5f, 0f);
+        rt.anchorMax = new Vector2(0.5f, 0f);
+        rt.pivot = new Vector2(0.5f, 0f);
+        rt.anchoredPosition = new Vector2(0f, 196f);
+        rt.sizeDelta = new Vector2(sprite.rect.width * 1.5f, sprite.rect.height * 1.5f);
+    }
+
+    void HideTagGroupImage()
+    {
+        if (tagGroupImage != null)
+            tagGroupImage.gameObject.SetActive(false);
+    }
+
+    Image GetOrCreateTagGroupImage()
+    {
+        if (tagGroupImage != null) return tagGroupImage;
+
+        Transform parent = null;
+        for (int i = 0; i < tagPillRects.Length; i++)
+        {
+            if (tagPillRects[i] != null)
+            {
+                parent = tagPillRects[i].parent;
+                break;
+            }
+        }
+
+        if (parent == null)
+        {
+            GameObject referenceRoot = GameObject.Find("MaterialSelect_ReferenceUI");
+            if (referenceRoot != null) parent = referenceRoot.transform;
+            else parent = transform;
+        }
+
+        Transform existing = FindChildRecursive(parent, "TagPill_GroupImage");
+        GameObject go = existing != null
+            ? existing.gameObject
+            : CreateUI("TagPill_GroupImage", parent, Color.white);
+
+        tagGroupImage = go.GetComponent<Image>();
+        go.transform.SetAsLastSibling();
+        return tagGroupImage;
+    }
+
+    private static Sprite GetOptionTagSprite(string optionName)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (optionName.Contains("연화")) return LoadFigmaSprite("tag_yeonhwa");
+        if (optionName.Contains("보상")) return LoadFigmaSprite("tag_bosanghwa");
+        if (optionName.Contains("대원사")) return LoadFigmaSprite("tag_daewonsa");
+        if (optionName.Contains("밤")) return LoadFigmaSprite("tag_chestnut");
+        if (optionName.Contains("느티")) return LoadFigmaSprite("tag_zelkova");
+        if (optionName.Contains("소나")) return LoadFigmaSprite("tag_pine");
+
+        return null;
+    }
+
+    private static string[] GetOptionTags(string categoryName, string optionName)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (optionName.Contains("연화"))
+            return new[] { "#선비의지조", "#자비와지혜", "#다산의징표", "#강인한생명력" };
+        if (optionName.Contains("보상"))
+            return new[] { "#가상의꽃", "#풍만과부귀", "#중첩의미학", "#신비와진귀" };
+        if (optionName.Contains("대원사"))
+            return new[] { "#만개한연꽃", "#선비의절개", "#다산과풍요", "#자비와지혜" };
+
+        if (optionName.Contains("밤"))
+            return new[] { "#민초의나무", "#반영구적보존", "#실용주의", "#병충해방지" };
+        if (optionName.Contains("느티"))
+            return new[] { "#귀한목재", "#천년의강인함", "#은은한광택", "#마을의수호신" };
+        if (optionName.Contains("소나"))
+            return new[] { "#민족의나무", "#유연한강도", "#가공성", "#사철푸른절개" };
+
+        return null;
+    }
+
+    void CacheTagPills()
+    {
+        for (int i = 0; i < tagPillLabels.Length; i++)
+        {
+            if (tagPillLabels[i] != null && tagPillRects[i] != null) continue;
+
+            Transform pill = FindChildRecursive(transform, $"TagPill_{i + 1}");
+            if (pill == null)
+            {
+                Canvas canvas = GetComponentInParent<Canvas>();
+                if (canvas != null)
+                    pill = FindChildRecursive(canvas.transform, $"TagPill_{i + 1}");
+            }
+            if (pill == null) continue;
+
+            tagPillRects[i] = pill.GetComponent<RectTransform>();
+            tagPillLabels[i] = pill.GetComponentInChildren<Text>(true);
+        }
+    }
+
+    private void BuildFigmaTagPills(Transform root)
+    {
+        string[] tags = { "#민초의나무", "#반영구적보존", "#실용주의", "#병충해방지" };
+        float[] widths = { 154f, 190f, 142f, 154f };
+        float total = 0f;
+        for (int i = 0; i < widths.Length; i++) total += widths[i];
+        total += 44f * (widths.Length - 1);
+
+        float x = -total * 0.5f;
+        for (int i = 0; i < tags.Length; i++)
+        {
+            x += widths[i] * 0.5f;
+
+            GameObject pill = CreateUI($"TagPill_{i + 1}", root, Color.white);
+            RectTransform pillRT = pill.GetComponent<RectTransform>();
+            pillRT.anchorMin = new Vector2(0.5f, 0f);
+            pillRT.anchorMax = new Vector2(0.5f, 0f);
+            pillRT.pivot = new Vector2(0.5f, 0f);
+            pillRT.anchoredPosition = new Vector2(x, 196f);
+            pillRT.sizeDelta = new Vector2(widths[i], 42f);
+
+            Image pillImage = pill.GetComponent<Image>();
+            pillImage.sprite = CreateRoundedRectSprite(64, 28, Color.white);
+            pillImage.type = Image.Type.Sliced;
+            pillImage.raycastTarget = false;
+
+            Text label = CreateText(pill.transform, "Text", tags[i], 24, FontStyle.Normal).GetComponent<Text>();
+            RectTransform labelRT = label.GetComponent<RectTransform>();
+            labelRT.anchorMin = Vector2.zero;
+            labelRT.anchorMax = Vector2.one;
+            labelRT.offsetMin = Vector2.zero;
+            labelRT.offsetMax = Vector2.zero;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = new Color(0.07f, 0.07f, 0.07f, 1f);
+
+            tagPillLabels[i] = label;
+            tagPillRects[i] = pillRT;
+
+            x += widths[i] * 0.5f + 44f;
+        }
+    }
+
+    private void ApplyGeneratedTextStyle(Transform root)
+    {
+        if (root == null || uiFont == null) return;
+
+        Text[] texts = root.GetComponentsInChildren<Text>(true);
+        for (int i = 0; i < texts.Length; i++)
+        {
+            if (texts[i] != null) texts[i].font = uiFont;
+        }
+    }
+
+    [ContextMenu("Add/Update Dim Backdrop")]
+    public void AddOrUpdateDimBackdrop()
+    {
+        GameObject referenceRoot = GameObject.Find("MaterialSelect_ReferenceUI");
+        if (referenceRoot == null)
+        {
+            Debug.LogWarning("[MaterialSelect] MaterialSelect_ReferenceUI not found. Build Reference UI first.");
+            return;
+        }
+
+        Transform root = referenceRoot.transform;
+        Transform existing = root.Find("ReferenceDimBackdrop");
+        GameObject backdrop = existing != null
+            ? existing.gameObject
+            : CreateUI("ReferenceDimBackdrop", root, dimBackdropColor, stretchToParent: true);
+
+        Image image = backdrop.GetComponent<Image>();
+        if (image != null)
+        {
+            image.color = dimBackdropColor;
+            image.raycastTarget = false;
+        }
+
+        backdrop.transform.SetAsFirstSibling();
+        Debug.Log("[MaterialSelect] Dim backdrop updated.");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+    }
+
+    [ContextMenu("Apply Reference Visual Fixes")]
+    public void ApplyReferenceVisualFixes()
+    {
+        GameObject referenceRoot = GameObject.Find("MaterialSelect_ReferenceUI");
+        if (referenceRoot == null)
+        {
+            Debug.LogWarning("[MaterialSelect] MaterialSelect_ReferenceUI not found. Build Reference UI first.");
+            return;
+        }
+
+        Text[] texts = referenceRoot.GetComponentsInChildren<Text>(true);
+        for (int i = 0; i < texts.Length; i++)
+        {
+            if (texts[i] == null) continue;
+            texts[i].color = texts[i].name == "Hint" ? referenceMutedTextColor : referenceTextColor;
+            if (uiFont != null) texts[i].font = uiFont;
+        }
+
+        for (int i = 1; i <= 3; i++)
+        {
+            Transform node = FindChildRecursive(referenceRoot.transform, $"OptionNode_{i}");
+            if (node != null)
+            {
+                Image card = node.GetComponent<Image>();
+                if (card != null)
+                {
+                    card.color = new Color(0.03f, 0.05f, 0.055f, 0.72f);
+                    card.sprite = CreateRoundedRectSprite(48, 16, Color.white);
+                    card.type = Image.Type.Sliced;
+                }
+
+                Button button = node.GetComponent<Button>();
+                if (button != null) button.targetGraphic = null;
+
+                Outline outline = node.GetComponent<Outline>();
+                if (outline == null) outline = node.gameObject.AddComponent<Outline>();
+                outline.effectColor = new Color(1f, 1f, 1f, 0.08f);
+                outline.effectDistance = new Vector2(1f, -1f);
+            }
+
+            Transform swatch = FindChildRecursive(referenceRoot.transform, $"OptionSwatch_{i}");
+            if (swatch != null)
+            {
+                RectTransform swatchRT = swatch.GetComponent<RectTransform>();
+                swatchRT.anchorMin = new Vector2(0f, 0.5f);
+                swatchRT.anchorMax = new Vector2(0f, 0.5f);
+                swatchRT.pivot = new Vector2(0.5f, 0.5f);
+                swatchRT.anchoredPosition = new Vector2(52, 0);
+                swatchRT.sizeDelta = new Vector2(68, 68);
+
+                Image swatchImage = swatch.GetComponent<Image>();
+                if (swatchImage != null)
+                {
+                    swatchImage.sprite = CreateCircleSprite(256, Color.white);
+                    swatchImage.preserveAspect = false;
+                    swatchImage.raycastTarget = false;
+                    swatchImage.color = Color.white;
+                }
+
+                Mask mask = swatch.GetComponent<Mask>();
+                if (mask == null) mask = swatch.gameObject.AddComponent<Mask>();
+                mask.showMaskGraphic = true;
+
+                Outline swatchOutline = swatch.GetComponent<Outline>();
+                if (swatchOutline == null) swatchOutline = swatch.gameObject.AddComponent<Outline>();
+                swatchOutline.effectColor = new Color(1f, 0.88f, 0.62f, 0.7f);
+                swatchOutline.effectDistance = new Vector2(1f, -1f);
+
+                Transform texture = swatch.Find($"OptionSwatchTexture_{i}");
+                if (texture == null)
+                {
+                    GameObject textureGO = CreateUI($"OptionSwatchTexture_{i}", swatch, Color.white, stretchToParent: true);
+                    texture = textureGO.transform;
+                }
+
+                Image textureImage = texture.GetComponent<Image>();
+                if (textureImage != null)
+                {
+                    textureImage.raycastTarget = false;
+                    textureImage.preserveAspect = false;
+                    int optionIndex = i - 1;
+                    if (currentCategoryIndex >= 0
+                        && categories != null
+                        && currentCategoryIndex < categories.Length
+                        && categories[currentCategoryIndex] != null
+                        && optionIndex < categories[currentCategoryIndex].options.Length)
+                    {
+                        MaterialOption option = categories[currentCategoryIndex].options[optionIndex];
+                        textureImage.sprite = GetOptionPreviewSprite(option);
+                        textureImage.color = GetOptionPreviewColor(option);
+                    }
+                }
+            }
+
+            Transform ring = FindChildRecursive(referenceRoot.transform, $"SelectionRing_{i}");
+            if (ring != null)
+            {
+                RectTransform ringRT = ring.GetComponent<RectTransform>();
+                ringRT.anchorMin = Vector2.zero;
+                ringRT.anchorMax = Vector2.one;
+                ringRT.offsetMin = new Vector2(-3, -3);
+                ringRT.offsetMax = new Vector2(3, 3);
+
+                Image ringImage = ring.GetComponent<Image>();
+                if (ringImage != null)
+                {
+                    ringImage.sprite = CreateRoundedRectSprite(48, 16, Color.white);
+                    ringImage.type = Image.Type.Sliced;
+                    ringImage.color = new Color(1f, 0.78f, 0.38f, 0.08f);
+                    ringImage.raycastTarget = false;
+                }
+
+                Outline ringOutline = ring.GetComponent<Outline>();
+                if (ringOutline == null) ringOutline = ring.gameObject.AddComponent<Outline>();
+                ringOutline.effectColor = referenceGoldColor;
+                ringOutline.effectDistance = new Vector2(2f, -2f);
+            }
+
+            if (ring != null && swatch != null)
+            {
+                ring.SetSiblingIndex(Mathf.Max(0, swatch.GetSiblingIndex()));
+                swatch.SetAsLastSibling();
+            }
+        }
+
+        Debug.Log("[MaterialSelect] Reference visual fixes applied.");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+    }
+
+    private static Transform FindChildRecursive(Transform root, string childName)
+    {
+        if (root == null) return null;
+        if (root.name == childName) return root;
+
+        for (int i = 0; i < root.childCount; i++)
+        {
+            Transform found = FindChildRecursive(root.GetChild(i), childName);
+            if (found != null) return found;
+        }
+
+        return null;
+    }
+
+    private void ConfigureReferenceCameraBackground(Camera camera)
+    {
+        if (!buildWhiteBackground || camera == null) return;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = referenceBackgroundColor;
+    }
+
+    [ContextMenu("Apply Font To Existing Reference UI")]
+    public void ApplyFontToExistingReferenceUI()
+    {
+        Transform root = null;
+        GameObject referenceRoot = GameObject.Find("MaterialSelect_ReferenceUI");
+        if (referenceRoot != null) root = referenceRoot.transform;
+        else if (transform != null) root = transform;
+
+        ApplyGeneratedTextStyle(root);
+
+        Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
+        ConfigureReferenceCameraBackground(canvas != null ? canvas.worldCamera : Camera.main);
+
+        Debug.Log("[MaterialSelect] Applied font/background settings to existing reference UI.");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+    }
+
+    private static void AnchorTop(RectTransform rt, int topMargin, int width, int height)
+    {
+        rt.anchorMin = new Vector2(0.5f, 1f);
+        rt.anchorMax = new Vector2(0.5f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.anchoredPosition = new Vector2(0, -topMargin);
+        rt.sizeDelta = new Vector2(width, height);
+    }
+
+    private static Sprite CreateCircleSprite(int size, Color color)
+    {
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.name = "RuntimeCircle";
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+
+        float radius = size * 0.5f - 1f;
+        Vector2 center = new Vector2(size * 0.5f, size * 0.5f);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dist = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), center);
+                float alpha = Mathf.Clamp01(radius + 1f - dist);
+                Color pixel = color;
+                pixel.a *= alpha;
+                tex.SetPixel(x, y, pixel);
+            }
+        }
+
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+    }
+
+    private static Sprite CreateRoundedRectSprite(int size, int radius, Color color)
+    {
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.name = "RuntimeRoundedRect";
+        tex.filterMode = FilterMode.Bilinear;
+        tex.wrapMode = TextureWrapMode.Clamp;
+
+        float r = Mathf.Max(0f, radius);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = Mathf.Max(r - x, 0f, x - (size - 1 - r));
+                float dy = Mathf.Max(r - y, 0f, y - (size - 1 - r));
+                float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                float alpha = Mathf.Clamp01(r + 1f - dist);
+                Color pixel = color;
+                pixel.a *= alpha;
+                tex.SetPixel(x, y, pixel);
+            }
+        }
+
+        tex.Apply();
+        Rect rect = new Rect(0, 0, size, size);
+        Vector4 border = new Vector4(radius, radius, radius, radius);
+        return Sprite.Create(tex, rect, new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
+    }
+
+    // ─────────────────────────────────────────────────
+    // 3D Sphere/Mesh Option Picker
+    // ─────────────────────────────────────────────────
+
+    /// <summary>
+    /// 우클릭 → "Build Sphere Selector"로 호출.
+    /// 현재 카테고리의 옵션들을 3D 구체(또는 prefab)로 씬에 배치.
+    /// 각 옵션은 MaterialOptionSphere 컴포넌트로 핀치/클릭 선택 가능.
+    /// </summary>
+    [ContextMenu("Build Sphere Selector (Current Category)")]
+    public void BuildSphereSelectorForCurrentCategory()
+    {
+        BuildSphereSelector(currentCategoryIndex);
+    }
+
+    [ContextMenu("Build Sphere Selector (Category 0)")]
+    public void BuildSphereSelectorCategoryZero() => BuildSphereSelector(0);
+
+    /// <summary>지정된 카테고리의 3D 옵션 픽커를 생성.</summary>
+    public void BuildSphereSelector(int categoryIndex)
+    {
+        // 기존 인스턴스 제거
+        ClearSpawnedOptions();
+
+        if (categories == null || categoryIndex < 0 || categoryIndex >= categories.Length)
+        {
+            Debug.LogWarning($"[MaterialSelect] 잘못된 카테고리 인덱스: {categoryIndex}");
+            return;
+        }
+
+        Transform parent = optionSpawnParent != null ? optionSpawnParent : transform;
+        var cat = categories[categoryIndex];
+        if (cat == null || cat.options == null) return;
+
+        int validCount = 0;
+        for (int i = 0; i < cat.options.Length; i++)
+        {
+            var opt = cat.options[i];
+            if (opt == null) continue;
+            if (opt.material3D == null && opt.optionPrefab == null) continue;
+            validCount++;
+        }
+        if (validCount == 0)
+        {
+            Debug.LogWarning($"[MaterialSelect] 카테고리 '{cat.categoryName}'에 유효 옵션 없음");
+            return;
+        }
+
+        // 가운데 정렬: -((n-1)/2) ~ +((n-1)/2)
+        Vector3 dir = optionLayoutDirection.sqrMagnitude > 0.0001f
+            ? optionLayoutDirection.normalized
+            : Vector3.right;
+
+        int spawnedIndex = 0;
+        for (int i = 0; i < cat.options.Length; i++)
+        {
+            var opt = cat.options[i];
+            if (opt == null) continue;
+            if (opt.material3D == null && opt.optionPrefab == null) continue;
+
+            GameObject go = SpawnOptionGameObject(opt, parent);
+            if (go == null) continue;
+
+            // 위치
+            float offset = (spawnedIndex - (validCount - 1) * 0.5f) * optionSpacing;
+            go.transform.localPosition = dir * offset;
+
+            // 컴포넌트 부착 + 데이터 채우기
+            var sphere = go.GetComponent<Hanok.Interaction.MaterialOptionSphere>();
+            if (sphere == null) sphere = go.AddComponent<Hanok.Interaction.MaterialOptionSphere>();
+            sphere.optionName = opt.optionName;
+            sphere.material3D = opt.material3D;
+            sphere.applyMaterialToSelf = opt.material3D != null;
+
+            // Collider 자동 보장
+            if (go.GetComponent<Collider>() == null)
+                go.AddComponent<SphereCollider>();
+
+            // 선택 이벤트 wiring
+            int idx = i;
+            sphere.onSelected.RemoveAllListeners();
+            sphere.onSelected.AddListener(() => OnSphereSelected(categoryIndex, idx));
+            sphere.onHoverEnter.RemoveAllListeners();
+            sphere.onHoverEnter.AddListener(() => PreviewSphereOption(categoryIndex, idx));
+
+            spawnedOptions.Add(sphere);
+            spawnedIndex++;
+        }
+
+        Debug.Log($"[MaterialSelect] '{cat.categoryName}' 카테고리에 {spawnedIndex}개 옵션 생성 완료");
+
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+    }
+
+    private GameObject SpawnOptionGameObject(MaterialOption opt, Transform parent)
+    {
+        GameObject go;
+        if (opt.optionPrefab != null)
+        {
+            // prefab 인스턴스화 (수막새 등 커스텀 메시)
+            go = Instantiate(opt.optionPrefab, parent);
+        }
+        else
+        {
+            // 기본 구체 생성 (목재 등 머티리얼만 있는 옵션)
+            go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.transform.SetParent(parent, false);
+            go.transform.localScale = Vector3.one * (defaultSphereRadius * 2f);
+        }
+        go.name = $"Option_{(string.IsNullOrEmpty(opt.optionName) ? "unnamed" : opt.optionName)}";
+        return go;
+    }
+
+    [ContextMenu("Clear Spawned Options")]
+    public void ClearSpawnedOptions()
+    {
+        if (spawnedOptions == null) return;
+        for (int i = 0; i < spawnedOptions.Count; i++)
+        {
+            if (spawnedOptions[i] == null) continue;
+            if (Application.isPlaying) Destroy(spawnedOptions[i].gameObject);
+            else                       DestroyImmediate(spawnedOptions[i].gameObject);
+        }
+        spawnedOptions.Clear();
+    }
+
+    /// <summary>구체 옵션이 선택됐을 때 호출됨 → 카테고리 활성화 + 인덱스 적용.</summary>
+    private void OnSphereSelected(int categoryIndex, int optionIndex)
+    {
+        if (categoryIndex != currentCategoryIndex)
+        {
+            // 다른 카테고리 옵션이 선택됐으면 카테고리 먼저 로드
+            LoadCategory(categoryIndex);
+        }
+        OnThumbnailClicked(optionIndex);
+
+        // 선택된 구체만 강조, 나머지는 끔
+        for (int i = 0; i < spawnedOptions.Count; i++)
+        {
+            var s = spawnedOptions[i];
+            if (s == null) continue;
+            s.SetSelected(s.optionName == categories[categoryIndex].options[optionIndex].optionName);
+        }
+    }
+
+    private void PreviewSphereOption(int categoryIndex, int optionIndex)
+    {
+        if (categories == null || categoryIndex < 0 || categoryIndex >= categories.Length) return;
+        MaterialCategory cat = categories[categoryIndex];
+        if (cat == null || cat.options == null || optionIndex < 0 || optionIndex >= cat.options.Length) return;
+        MaterialOption option = cat.options[optionIndex];
+        if (option == null) return;
+
+        if (categoryIndex != currentCategoryIndex)
+            LoadCategory(categoryIndex);
+
+        ShowOptionOnShowcase(option);
+        ApplyMaterialToActualTargetsOnPreview(cat, option);
+
+        if (selectedNameLabel != null)
+            selectedNameLabel.text = option.optionName;
+        if (selectedEnglishLabel != null)
+            selectedEnglishLabel.text = GetEnglishSubtitle(option.optionName);
+        UpdateTagPills(cat, option);
+
+        ApplyMaterialOptionSelectionSprites(cat, optionIndex);
+    }
 }
