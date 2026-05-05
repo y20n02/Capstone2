@@ -79,9 +79,9 @@ public class FloorScaleController : MonoBehaviour
     [Range(0.5f, 1f)] public float readyThreshold = 0.85f;
 
     [Header("── 망치 확정 ──")]
-    [Tooltip("targetScale 대비 허용 오차 비율 (±). 이 범위 안일 때만 망치 타격을 인정.")]
+    [Tooltip("targetScale 대비 허용 오차 비율 (±). 와이어프레임 패딩(1.18)만큼 여유 필요.")]
     [Range(0.02f, 0.5f)]
-    public float lockTolerance = 0.1f;
+    public float lockTolerance = 0.25f;
     [Tooltip("망치질로 인정할 최소 하강 속도 (m/s). 낮출수록 민감.")]
     public float hammerVelocity = 0.3f;
     [Range(-1f, 0f)]
@@ -409,8 +409,10 @@ public class FloorScaleController : MonoBehaviour
         if (left  == null) _wasHammerDownL = false;
         if (right == null) _wasHammerDownR = false;
 
-        if (hitL) RegisterHit();
-        if (hitR) RegisterHit();
+        bool inRange = IsInLockRange();
+        if (hitL && inRange) RegisterHit();
+        if (hitR && inRange) RegisterHit();
+        if (!inRange) _hammerHits.Clear();
     }
 
     private bool DetectHammerStrike(Hand hand, ref bool wasDown)
