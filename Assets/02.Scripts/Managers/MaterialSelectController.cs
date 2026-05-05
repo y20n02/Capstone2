@@ -35,6 +35,9 @@ public class MaterialSelectController : MonoBehaviour
         [Tooltip("선택 시 가운데 모델에 swap할 머티리얼. 비우면 머티리얼 변경 X.")]
         public Material material3D;
 
+        [Tooltip("수막새처럼 옵션마다 메시 형태가 다를 때 설정. 비우면 메시는 그대로 두고 머티리얼만 교체.")]
+        public Mesh mesh3D;
+
         [Tooltip("이 옵션을 표현할 커스텀 prefab (수막새/창호 같이 메시 자체로 보여줄 때). " +
                  "비우면 자동으로 구체에 material3D 입혀서 표시.")]
         public GameObject optionPrefab;
@@ -185,6 +188,9 @@ public class MaterialSelectController : MonoBehaviour
     public UnityEvent onAllSelectionsComplete;
 
     private Text selectedEnglishLabel;
+    private readonly Text[] tagPillLabels = new Text[4];
+    private readonly RectTransform[] tagPillRects = new RectTransform[4];
+    private Image tagGroupImage;
 
     // ?ㅻⅨ ?ㅽ겕由쏀듃?먯꽌 李몄“ 媛?ν븳 ?좏깮 寃곌낵
     public Dictionary<string, MaterialOption> Selections { get; private set; }
@@ -204,7 +210,10 @@ public class MaterialSelectController : MonoBehaviour
         CacheDefaultShowcase();
         ResetState();
         WireButtons();
+        CacheTagPills();
         LoadCategory(0);
+        ApplyCategoryIconSprites();
+        ApplyWoodOptionLineSprites();
     }
 
     void Update()
@@ -286,45 +295,70 @@ public class MaterialSelectController : MonoBehaviour
         }
 
         // 2) MaterialReceiver 컴포넌트로 태그된 모든 GameObject 자동 적용 (수막새처럼 흩어진 부재용)
-        int receiverCount = ApplyToReceivers(category.categoryName, option.material3D);
+        int receiverCount = ApplyToReceivers(category.categoryName, option.material3D, option.mesh3D);
         if (receiverCount > 0) appliedAny = true;
 
         if (appliedAny)
-            Debug.Log($"[MaterialSelect] Applied {option.material3D.name} to {category.categoryName} " +
-                      $"({receiverCount} receivers + explicit targets)");
+            Debug.Log($"[MaterialSelect] Applied {option.material3D?.name} to {category.categoryName} " +
+                      $"({receiverCount} receivers + explicit targets)" +
+                      (option.mesh3D != null ? $" [mesh: {option.mesh3D.name}]" : ""));
     }
 
     /// <summary>
-    /// 씬 전체에서 categoryKey가 일치하는 MaterialReceiver를 찾아 머티리얼 적용.
-    /// 수막새처럼 50+ GameObject에 같은 머티리얼을 일괄 적용할 때 사용.
+    /// 씬 전체에서 categoryKey가 일치하는 MaterialReceiver를 찾아 메시+머티리얼 적용.
+    /// mesh가 null이면 머티리얼만 교체 (목재/창호지).
+    /// mesh가 있으면 메시+머티리얼 동시 교체 (수막새처럼 옵션마다 형태가 다른 경우).
     /// </summary>
-    int ApplyToReceivers(string categoryKey, Material mat)
+    int ApplyToReceivers(string categoryKey, Material mat, Mesh mesh = null)
     {
-        if (string.IsNullOrEmpty(categoryKey) || mat == null) return 0;
+        if (string.IsNullOrEmpty(categoryKey)) return 0;
 
-        var receivers = FindObjectsByType<Hanok.Interaction.MaterialReceiver>(FindObjectsSortMode.None);
+        // FindObjectsInactive.Include: 비활성화된 오브젝트도 포함 (MaterialSelect 페이즈에서 한옥 부재가 아직 꺼져있는 경우 대응)
+        var receivers = FindObjectsByType<Hanok.Interaction.MaterialReceiver>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        Debug.Log($"[MaterialSelect] ApplyToReceivers: key='{categoryKey}' mat={mat?.name ?? "NULL"} totalReceivers={receivers.Length}");
+
         int count = 0;
         foreach (var rec in receivers)
         {
             if (rec == null) continue;
-            if (!string.Equals(rec.categoryKey, categoryKey, System.StringComparison.Ordinal)) continue;
-            rec.ApplyMaterial(mat);
+            if (!string.Equals(rec.categoryKey, categoryKey, System.StringComparison.Ordinal))
+            {
+                // 첫 불일치만 로그 (너무 많으면 스팸)
+                if (count == 0) Debug.Log($"[MaterialSelect] skip: rec.categoryKey='{rec.categoryKey}' != '{categoryKey}'");
+                continue;
+            }
+
+            if (mesh != null)
+                rec.ApplyMeshAndMaterial(mesh, mat);
+            else
+                rec.ApplyMaterial(mat);
+
             count++;
         }
+
+        Debug.Log($"[MaterialSelect] ApplyToReceivers 완료: {count}개 적용됨");
         return count;
     }
 
     void ApplyMaterialToActualTargetsOnPreview(MaterialCategory category, MaterialOption option)
     {
-        if (category == null || categoryApplyTargets == null) return;
+        if (category == null) return;
 
-        foreach (var targetGroup in categoryApplyTargets)
+        // categoryApplyTargets가 있으면 applyOnPreview 체크 후 적용
+        if (categoryApplyTargets != null)
         {
-            if (targetGroup == null || !targetGroup.applyOnPreview) continue;
-            if (!string.Equals(targetGroup.categoryName, category.categoryName, System.StringComparison.Ordinal)) continue;
-            ApplyMaterialToActualTargets(category, option);
-            return;
+            foreach (var targetGroup in categoryApplyTargets)
+            {
+                if (targetGroup == null || !targetGroup.applyOnPreview) continue;
+                if (!string.Equals(targetGroup.categoryName, category.categoryName, System.StringComparison.Ordinal)) continue;
+                ApplyMaterialToActualTargets(category, option);
+                return;
+            }
         }
+
+        // categoryApplyTargets 없어도 MaterialReceiver 스캔은 항상 실행
+        // → 선택 즉시 한옥 모델에 반영
+        ApplyToReceivers(category.categoryName, option.material3D, option.mesh3D);
     }
 
     IEnumerable<Renderer> EnumerateTargetRenderers(MaterialApplyTargetGroup targetGroup)
@@ -698,9 +732,11 @@ public class MaterialSelectController : MonoBehaviour
             if (hasOption)
             {
                 Sprite figmaOptionSprite = GetFigmaOptionSprite(cat.categoryName, cat.options[i].optionName);
-                thumbnailImages[i].sprite = figmaOptionSprite ?? GetOptionPreviewSprite(cat.options[i]);
-                thumbnailImages[i].color = figmaOptionSprite != null ? Color.white : GetOptionPreviewColor(cat.options[i]);
-                thumbnailImages[i].preserveAspect = false;
+                Sprite stateSprite = GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, false);
+                thumbnailImages[i].sprite = stateSprite ?? figmaOptionSprite ?? GetOptionPreviewSprite(cat.options[i]);
+                thumbnailImages[i].color = (stateSprite != null || figmaOptionSprite != null) ? Color.white : GetOptionPreviewColor(cat.options[i]);
+                thumbnailImages[i].preserveAspect = stateSprite != null;
+                ApplyMaterialOptionImageSize(i, false, stateSprite != null);
                 thumbnailButtons[i].gameObject.SetActive(true);
             }
             else
@@ -730,6 +766,7 @@ public class MaterialSelectController : MonoBehaviour
         if (categoryTitleLabel != null) categoryTitleLabel.text = $"원하는 {cat.categoryName}를 선택하세요.";
         if (selectedNameLabel != null) selectedNameLabel.text = "";
         if (selectedEnglishLabel != null) selectedEnglishLabel.text = "";
+        UpdateTagPills(cat, GetFirstValidOption(cat));
 
         // ?ㅼ쓬 踰꾪듉? ?좏깮 ?꾧퉴吏?鍮꾪솢??
         if (nextButton != null) nextButton.interactable = false;
@@ -761,11 +798,13 @@ public class MaterialSelectController : MonoBehaviour
             if (selectionMarkers[i] != null)
                 selectionMarkers[i].SetActive(i == thumbnailIndex);
         }
+        ApplyMaterialOptionSelectionSprites(cat, thumbnailIndex);
 
         if (selectedNameLabel != null)
             selectedNameLabel.text = cat.options[thumbnailIndex].optionName;
         if (selectedEnglishLabel != null)
             selectedEnglishLabel.text = GetEnglishSubtitle(cat.options[thumbnailIndex].optionName);
+        UpdateTagPills(cat, cat.options[thumbnailIndex]);
 
         if (nextButton != null) nextButton.interactable = true;
     }
@@ -774,20 +813,35 @@ public class MaterialSelectController : MonoBehaviour
     {
         if (category == null || category.options == null) return;
 
-        for (int i = 0; i < category.options.Length; i++)
+        MaterialOption firstValid = GetFirstValidOption(category);
+        if (firstValid != null)
         {
-            MaterialOption option = category.options[i];
-            if (option == null) continue;
-            if (option.material3D == null && option.optionPrefab == null) continue;
-            ShowOptionOnShowcase(option);
+            ShowOptionOnShowcase(firstValid);
             if (selectedNameLabel != null)
-                selectedNameLabel.text = option.optionName;
+                selectedNameLabel.text = firstValid.optionName;
             if (selectedEnglishLabel != null)
-                selectedEnglishLabel.text = GetEnglishSubtitle(option.optionName);
+                selectedEnglishLabel.text = GetEnglishSubtitle(firstValid.optionName);
+            UpdateTagPills(category, firstValid);
             return;
         }
 
         RestoreDefaultShowcase();
+        UpdateTagPills(category, null);
+    }
+
+    MaterialOption GetFirstValidOption(MaterialCategory category)
+    {
+        if (category == null || category.options == null) return null;
+
+        for (int i = 0; i < category.options.Length; i++)
+        {
+            MaterialOption option = category.options[i];
+            if (option == null) continue;
+            if (option.material3D == null && option.optionPrefab == null && option.sprite == null) continue;
+            return option;
+        }
+
+        return null;
     }
 
     void OnNextPressed()
@@ -821,7 +875,161 @@ public class MaterialSelectController : MonoBehaviour
         for (int i = 0; i < categoryDots.Length; i++)
         {
             if (categoryDots[i] == null) continue;
-            categoryDots[i].color = (i == currentCategoryIndex) ? dotActive : dotInactive;
+            string categoryName = i < categories.Length && categories[i] != null ? categories[i].categoryName : "";
+            Sprite stateSprite = GetCategoryStateSprite(categoryName, i == currentCategoryIndex);
+            if (stateSprite != null)
+            {
+                categoryDots[i].sprite = stateSprite;
+                categoryDots[i].color = Color.white;
+                categoryDots[i].preserveAspect = true;
+                ApplyCategoryDotSize(categoryDots[i], i == currentCategoryIndex);
+            }
+            else
+            {
+                categoryDots[i].color = (i == currentCategoryIndex) ? dotActive : dotInactive;
+            }
+        }
+    }
+
+    void ApplyMaterialOptionSelectionSprites(MaterialCategory cat, int selectedIndex)
+    {
+        if (cat == null || thumbnailImages == null) return;
+
+        for (int i = 0; i < thumbnailImages.Length; i++)
+        {
+            if (thumbnailImages[i] == null) continue;
+            if (cat.options == null || i >= cat.options.Length || cat.options[i] == null) continue;
+
+            bool selected = i == selectedIndex;
+            Sprite sprite = GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, selected);
+            if (sprite == null) continue;
+
+            thumbnailImages[i].sprite = sprite;
+            thumbnailImages[i].color = Color.white;
+            thumbnailImages[i].preserveAspect = true;
+            ApplyMaterialOptionImageSize(i, selected, true);
+        }
+    }
+
+    void ApplyMaterialOptionImageSize(int index, bool selected, bool usesStateSprite)
+    {
+        if (!usesStateSprite || thumbnailImages == null || index < 0 || index >= thumbnailImages.Length) return;
+        if (thumbnailImages[index] == null) return;
+
+        RectTransform rt = thumbnailImages[index].rectTransform;
+        rt.anchorMin = new Vector2(0.5f, 0.5f);
+        rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = selected ? new Vector2(118f, 118f) : new Vector2(78f, 78f);
+
+        Transform swatch = thumbnailImages[index].transform.parent;
+        if (swatch != null)
+        {
+            RectTransform swatchRT = swatch.GetComponent<RectTransform>();
+            if (swatchRT != null)
+                swatchRT.sizeDelta = selected ? new Vector2(118f, 118f) : new Vector2(78f, 78f);
+
+            Mask mask = swatch.GetComponent<Mask>();
+            if (mask != null) mask.enabled = false;
+
+            Outline outline = swatch.GetComponent<Outline>();
+            if (outline != null) outline.enabled = false;
+
+            Image swatchImage = swatch.GetComponent<Image>();
+            if (swatchImage != null)
+                swatchImage.color = new Color(1f, 1f, 1f, 0f);
+        }
+    }
+
+    void ApplyWoodOptionLineSprites()
+    {
+        Sprite lineSprite = LoadFigmaSprite("wood_option_line");
+        if (lineSprite == null) return;
+
+        Transform optionsRail = FindChildRecursive(transform, "OptionRail_Right");
+        if (optionsRail == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+                optionsRail = FindChildRecursive(canvas.transform, "OptionRail_Right");
+        }
+        if (optionsRail == null) return;
+
+        for (int i = 1; i <= 2; i++)
+        {
+            Transform stem = FindChildRecursive(optionsRail, $"OptionStem_{i}");
+            if (stem == null) continue;
+
+            Image image = stem.GetComponent<Image>();
+            if (image == null) continue;
+
+            image.sprite = lineSprite;
+            image.color = Color.white;
+            image.preserveAspect = false;
+
+            RectTransform rt = stem.GetComponent<RectTransform>();
+            if (rt != null)
+                rt.sizeDelta = new Vector2(2f, 104f);
+        }
+    }
+
+    void ApplyCategoryIconSprites()
+    {
+        Transform categoryRail = FindChildRecursive(transform, "CategoryRail_Left");
+        if (categoryRail == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+                categoryRail = FindChildRecursive(canvas.transform, "CategoryRail_Left");
+        }
+        if (categoryRail == null) return;
+
+        Transform oldBadge = FindChildRecursive(categoryRail, "CategoryBadge_Wood");
+        if (oldBadge != null) oldBadge.gameObject.SetActive(false);
+
+        ApplyCategoryLineSprites(categoryRail);
+
+        for (int i = 0; i < categoryDots.Length; i++)
+        {
+            if (categoryDots[i] == null) continue;
+
+            Transform label = FindChildRecursive(categoryRail, $"CategoryLabel_{i + 1}");
+            if (label != null) label.gameObject.SetActive(true);
+
+            categoryDots[i].gameObject.SetActive(true);
+            ApplyCategoryDotSize(categoryDots[i], i == currentCategoryIndex);
+        }
+
+        UpdateDots();
+    }
+
+    void ApplyCategoryDotSize(Image dot, bool active)
+    {
+        if (dot == null) return;
+
+        RectTransform rt = dot.rectTransform;
+        rt.sizeDelta = active ? new Vector2(79f, 79f) : new Vector2(66f, 66f);
+    }
+
+    void ApplyCategoryLineSprites(Transform categoryRail)
+    {
+        if (categoryRail == null) return;
+
+        Sprite lineSprite = LoadFigmaSprite("category_line");
+        if (lineSprite == null) return;
+
+        for (int i = 1; i <= 2; i++)
+        {
+            Transform line = FindChildRecursive(categoryRail, $"CategoryLine_{i}");
+            if (line == null) continue;
+
+            Image image = line.GetComponent<Image>();
+            if (image == null) continue;
+
+            image.sprite = lineSprite;
+            image.color = Color.white;
+            image.preserveAspect = false;
         }
     }
 
@@ -878,6 +1086,34 @@ public class MaterialSelectController : MonoBehaviour
         if (optionName.Contains("밤")) return LoadFigmaSprite("wood_chestnut");
         if (optionName.Contains("느티")) return LoadFigmaSprite("wood_zelkova");
         if (optionName.Contains("소나")) return LoadFigmaSprite("wood_pine");
+
+        return null;
+    }
+
+    private static Sprite GetCategoryStateSprite(string categoryName, bool active)
+    {
+        if (string.IsNullOrEmpty(categoryName)) return null;
+
+        string suffix = active ? "active" : "inactive";
+        if (categoryName.Contains("목재")) return LoadFigmaSprite($"category_wood_{suffix}");
+        if (categoryName.Contains("수막새") || categoryName.Contains("문양")) return LoadFigmaSprite($"category_sumaksae_{suffix}");
+
+        return null;
+    }
+
+    private static Sprite GetMaterialOptionStateSprite(string categoryName, string optionName, bool selected)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (optionName.Contains("느티")) return LoadFigmaSprite("wood_zelkova");
+        if (optionName.Contains("밤")) return LoadFigmaSprite("wood_chestnut");
+        if (optionName.Contains("소나")) return LoadFigmaSprite("wood_pine");
+
+        string suffix = selected ? "selected" : "idle";
+
+        if (optionName.Contains("연화")) return LoadFigmaSprite($"sumaksae_yeonhwa_{suffix}");
+        if (optionName.Contains("보상")) return LoadFigmaSprite($"sumaksae_bosanghwa_{suffix}");
+        if (optionName.Contains("대원사")) return LoadFigmaSprite($"sumaksae_daewonsa_{suffix}");
 
         return null;
     }
@@ -1274,6 +1510,17 @@ public class MaterialSelectController : MonoBehaviour
             lineRT.anchoredPosition = new Vector2(-168, y - 78f);
             lineRT.sizeDelta = new Vector2(2, 104);
             if (i == 2) lineGO.SetActive(false);
+            else
+            {
+                Sprite lineSprite = LoadFigmaSprite("wood_option_line");
+                if (lineSprite != null)
+                {
+                    Image lineImage = lineGO.GetComponent<Image>();
+                    lineImage.sprite = lineSprite;
+                    lineImage.color = Color.white;
+                    lineImage.preserveAspect = false;
+                }
+            }
 
             var btnGO = CreateUI($"OptionNode_{i + 1}", optionsRail.transform, new Color(1f, 1f, 1f, 0f));
             var btnRT = btnGO.GetComponent<RectTransform>();
@@ -1463,16 +1710,181 @@ public class MaterialSelectController : MonoBehaviour
 
     private static string GetEnglishSubtitle(string optionName)
     {
-        return optionName switch
+        if (string.IsNullOrEmpty(optionName)) return "";
+
+        if (optionName.Contains("밤")) return "Chestnut Tree";
+        if (optionName.Contains("느티")) return "Zelkova Tree";
+        if (optionName.Contains("소나")) return "Pine Tree";
+        if (optionName.Contains("연화")) return "Yeonhwamun\n(Lotus-patterned)";
+        if (optionName.Contains("보상")) return "Bosanghwamun";
+        if (optionName.Contains("대원사")) return "Daewonsa Geungnakjeon";
+
+        return "";
+    }
+
+    void UpdateTagPills(MaterialCategory category, MaterialOption option)
+    {
+        CacheTagPills();
+        Sprite tagSprite = GetOptionTagSprite(option?.optionName);
+        if (tagSprite != null)
         {
-            "밤나무" => "Chestnut Tree",
-            "느티나무" => "Zelkova Tree",
-            "소나무" => "Pine Tree",
-            "연화문" => "Yeonhwamun\n(Lotus-patterned)",
-            "보상화문" => "Bosanghwamun",
-            "대원사 극락전" => "Daewonsa Geungnakjeon",
-            _ => ""
-        };
+            ShowTagGroupImage(tagSprite);
+            return;
+        }
+
+        HideTagGroupImage();
+        string[] tags = GetOptionTags(category?.categoryName, option?.optionName);
+
+        float totalWidth = 0f;
+        float gap = 44f;
+        float[] widths = new float[4];
+
+        for (int i = 0; i < tagPillLabels.Length; i++)
+        {
+            if (tagPillLabels[i] == null || tagPillRects[i] == null) continue;
+
+            bool visible = tags != null && i < tags.Length && !string.IsNullOrEmpty(tags[i]);
+            tagPillRects[i].gameObject.SetActive(visible);
+            if (!visible) continue;
+
+            tagPillLabels[i].text = tags[i];
+            widths[i] = Mathf.Clamp(tagPillLabels[i].preferredWidth + 58f, 142f, 260f);
+            totalWidth += widths[i];
+        }
+
+        if (tags == null) return;
+        totalWidth += gap * (tags.Length - 1);
+
+        float x = -totalWidth * 0.5f;
+        for (int i = 0; i < tagPillLabels.Length; i++)
+        {
+            if (tagPillRects[i] == null || !tagPillRects[i].gameObject.activeSelf) continue;
+
+            x += widths[i] * 0.5f;
+            tagPillRects[i].anchoredPosition = new Vector2(x, 196f);
+            tagPillRects[i].sizeDelta = new Vector2(widths[i], 42f);
+            x += widths[i] * 0.5f + gap;
+        }
+    }
+
+    void ShowTagGroupImage(Sprite sprite)
+    {
+        if (sprite == null) return;
+
+        CacheTagPills();
+        for (int i = 0; i < tagPillRects.Length; i++)
+        {
+            if (tagPillRects[i] != null)
+                tagPillRects[i].gameObject.SetActive(false);
+        }
+
+        Image image = GetOrCreateTagGroupImage();
+        if (image == null) return;
+
+        image.gameObject.SetActive(true);
+        image.sprite = sprite;
+        image.color = Color.white;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+
+        RectTransform rt = image.rectTransform;
+        rt.anchorMin = new Vector2(0.5f, 0f);
+        rt.anchorMax = new Vector2(0.5f, 0f);
+        rt.pivot = new Vector2(0.5f, 0f);
+        rt.anchoredPosition = new Vector2(0f, 196f);
+        rt.sizeDelta = new Vector2(sprite.rect.width * 1.5f, sprite.rect.height * 1.5f);
+    }
+
+    void HideTagGroupImage()
+    {
+        if (tagGroupImage != null)
+            tagGroupImage.gameObject.SetActive(false);
+    }
+
+    Image GetOrCreateTagGroupImage()
+    {
+        if (tagGroupImage != null) return tagGroupImage;
+
+        Transform parent = null;
+        for (int i = 0; i < tagPillRects.Length; i++)
+        {
+            if (tagPillRects[i] != null)
+            {
+                parent = tagPillRects[i].parent;
+                break;
+            }
+        }
+
+        if (parent == null)
+        {
+            GameObject referenceRoot = GameObject.Find("MaterialSelect_ReferenceUI");
+            if (referenceRoot != null) parent = referenceRoot.transform;
+            else parent = transform;
+        }
+
+        Transform existing = FindChildRecursive(parent, "TagPill_GroupImage");
+        GameObject go = existing != null
+            ? existing.gameObject
+            : CreateUI("TagPill_GroupImage", parent, Color.white);
+
+        tagGroupImage = go.GetComponent<Image>();
+        go.transform.SetAsLastSibling();
+        return tagGroupImage;
+    }
+
+    private static Sprite GetOptionTagSprite(string optionName)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (optionName.Contains("연화")) return LoadFigmaSprite("tag_yeonhwa");
+        if (optionName.Contains("보상")) return LoadFigmaSprite("tag_bosanghwa");
+        if (optionName.Contains("대원사")) return LoadFigmaSprite("tag_daewonsa");
+        if (optionName.Contains("밤")) return LoadFigmaSprite("tag_chestnut");
+        if (optionName.Contains("느티")) return LoadFigmaSprite("tag_zelkova");
+        if (optionName.Contains("소나")) return LoadFigmaSprite("tag_pine");
+
+        return null;
+    }
+
+    private static string[] GetOptionTags(string categoryName, string optionName)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+
+        if (optionName.Contains("연화"))
+            return new[] { "#선비의지조", "#자비와지혜", "#다산의징표", "#강인한생명력" };
+        if (optionName.Contains("보상"))
+            return new[] { "#가상의꽃", "#풍만과부귀", "#중첩의미학", "#신비와진귀" };
+        if (optionName.Contains("대원사"))
+            return new[] { "#만개한연꽃", "#선비의절개", "#다산과풍요", "#자비와지혜" };
+
+        if (optionName.Contains("밤"))
+            return new[] { "#민초의나무", "#반영구적보존", "#실용주의", "#병충해방지" };
+        if (optionName.Contains("느티"))
+            return new[] { "#귀한목재", "#천년의강인함", "#은은한광택", "#마을의수호신" };
+        if (optionName.Contains("소나"))
+            return new[] { "#민족의나무", "#유연한강도", "#가공성", "#사철푸른절개" };
+
+        return null;
+    }
+
+    void CacheTagPills()
+    {
+        for (int i = 0; i < tagPillLabels.Length; i++)
+        {
+            if (tagPillLabels[i] != null && tagPillRects[i] != null) continue;
+
+            Transform pill = FindChildRecursive(transform, $"TagPill_{i + 1}");
+            if (pill == null)
+            {
+                Canvas canvas = GetComponentInParent<Canvas>();
+                if (canvas != null)
+                    pill = FindChildRecursive(canvas.transform, $"TagPill_{i + 1}");
+            }
+            if (pill == null) continue;
+
+            tagPillRects[i] = pill.GetComponent<RectTransform>();
+            tagPillLabels[i] = pill.GetComponentInChildren<Text>(true);
+        }
     }
 
     private void BuildFigmaTagPills(Transform root)
@@ -1509,6 +1921,9 @@ public class MaterialSelectController : MonoBehaviour
             labelRT.offsetMax = Vector2.zero;
             label.alignment = TextAnchor.MiddleCenter;
             label.color = new Color(0.07f, 0.07f, 0.07f, 1f);
+
+            tagPillLabels[i] = label;
+            tagPillRects[i] = pillRT;
 
             x += widths[i] * 0.5f + 44f;
         }
@@ -1877,6 +2292,8 @@ public class MaterialSelectController : MonoBehaviour
             int idx = i;
             sphere.onSelected.RemoveAllListeners();
             sphere.onSelected.AddListener(() => OnSphereSelected(categoryIndex, idx));
+            sphere.onHoverEnter.RemoveAllListeners();
+            sphere.onHoverEnter.AddListener(() => PreviewSphereOption(categoryIndex, idx));
 
             spawnedOptions.Add(sphere);
             spawnedIndex++;
@@ -1939,5 +2356,28 @@ public class MaterialSelectController : MonoBehaviour
             if (s == null) continue;
             s.SetSelected(s.optionName == categories[categoryIndex].options[optionIndex].optionName);
         }
+    }
+
+    private void PreviewSphereOption(int categoryIndex, int optionIndex)
+    {
+        if (categories == null || categoryIndex < 0 || categoryIndex >= categories.Length) return;
+        MaterialCategory cat = categories[categoryIndex];
+        if (cat == null || cat.options == null || optionIndex < 0 || optionIndex >= cat.options.Length) return;
+        MaterialOption option = cat.options[optionIndex];
+        if (option == null) return;
+
+        if (categoryIndex != currentCategoryIndex)
+            LoadCategory(categoryIndex);
+
+        ShowOptionOnShowcase(option);
+        ApplyMaterialToActualTargetsOnPreview(cat, option);
+
+        if (selectedNameLabel != null)
+            selectedNameLabel.text = option.optionName;
+        if (selectedEnglishLabel != null)
+            selectedEnglishLabel.text = GetEnglishSubtitle(option.optionName);
+        UpdateTagPills(cat, option);
+
+        ApplyMaterialOptionSelectionSprites(cat, optionIndex);
     }
 }

@@ -36,6 +36,7 @@ public class FeedbackManager : MonoBehaviour
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
+        if (_mpb == null) _mpb = new MaterialPropertyBlock();
     }
 
     // ── 공개 API ──────────────────────────────────────────────────
@@ -149,7 +150,7 @@ public class FeedbackManager : MonoBehaviour
 
     // ── 헬퍼 ──────────────────────────────────────────────────────
 
-    private static readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
+    private static MaterialPropertyBlock _mpb;
 
     private void SetColor(Renderer rend, Color color)
     {
