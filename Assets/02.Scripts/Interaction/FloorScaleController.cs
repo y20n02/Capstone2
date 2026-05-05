@@ -36,6 +36,9 @@ public class FloorScaleController : MonoBehaviour
     [Tooltip("실제 스케일링 대상 (예: 기단_Anchor)")]
     public Transform floorTarget;
 
+    [Tooltip("World reference point for the foundation guide. If empty, the combined floor bounds center is used.")]
+    public Transform referenceAnchor;
+
     [Tooltip("목표 도달 스케일 (와이어프레임 가이드 크기)")]
     public Vector3 targetScale = new Vector3(1f, 1f, 1f);
 
@@ -64,6 +67,8 @@ public class FloorScaleController : MonoBehaviour
     public Vector3 wireLocalOffset = Vector3.zero;
     [Tooltip("와이어프레임 큐브 기준 사이즈 (보통 1,1,1 — 메시 바운드와 다르면 조정)")]
     public Vector3 wireBaseSize = Vector3.one;
+    [Tooltip("Extra padding so the target wireframe is slightly larger than the foundation.")]
+    public Vector3 wireGuidePadding = new Vector3(1.18f, 1.05f, 1.18f);
 
     [Header("── 근접 색상 피드백 ──")]
     [Tooltip("색을 입힐 기단 메시 Renderer (비우면 floorTarget 자식에서 자동 수집)")]
@@ -73,12 +78,21 @@ public class FloorScaleController : MonoBehaviour
     public Color colorReady = new Color(0.3f, 1f, 0.45f, 1f);
     [Range(0.5f, 1f)] public float readyThreshold = 0.85f;
 
-    [Header("── Hold-to-Lock ──")]
-    [Tooltip("목표 근접 상태를 이 시간(초) 유지하면 확정")]
-    public float holdLockTime = 0.8f;
-    [Tooltip("targetScale 대비 허용 오차 비율 (±). 0.1 = ±10%. 이 범위 안일 때만 가이드가 초록 + Lock 진행.")]
+    [Header("── 망치 확정 ──")]
+    [Tooltip("targetScale 대비 허용 오차 비율 (±). 이 범위 안일 때만 망치 타격을 인정.")]
     [Range(0.02f, 0.5f)]
     public float lockTolerance = 0.1f;
+    [Tooltip("망치질로 인정할 최소 하강 속도 (m/s)")]
+    public float hammerVelocity = 1.5f;
+    [Range(-1f, 0f)]
+    [Tooltip("손바닥이 아래를 향한다고 판정할 PalmNormal.y 임계값")]
+    public float hammerPalmDownThreshold = -0.4f;
+    [Tooltip("확정에 필요한 망치 타격 횟수")]
+    public int hammerHitCount = 3;
+    [Tooltip("이 시간(초) 안에 hammerHitCount 를 달성해야 확정")]
+    public float hammerTimeWindow = 2f;
+    [Tooltip("한 번 인식 후 다음 인식까지 최소 대기 시간(초)")]
+    public float hammerCooldown = 0.4f;
 
     [Header("── Slam 연출 ──")]
     public float slamSinkAmount = 0.12f;
@@ -129,8 +143,12 @@ public class FloorScaleController : MonoBehaviour
     private float _pinchStartHandDist;
     private Vector3 _pinchStartScale;
 
-    private float _holdTimer;
     private bool _locked;
+
+    // 망치 감지 상태
+    private bool _wasHammerDown;
+    private float _nextHammerTime;
+    private readonly List<float> _hammerHits = new List<float>();
 
     private LineRenderer _wireRenderer;
     private GameObject _wireGO;
@@ -162,8 +180,10 @@ public class FloorScaleController : MonoBehaviour
     private void OnEnable()
     {
         _twoHandPinching = false;
-        _holdTimer = 0f;
         _locked = false;
+        _wasHammerDown = false;
+        _nextHammerTime = 0f;
+        _hammerHits.Clear();
         _meshOriginCached = false;
 
         if (floorTarget != null) floorTarget.localScale = startScale;
@@ -206,7 +226,7 @@ public class FloorScaleController : MonoBehaviour
 
         TickPinchScale(left, right);
         UpdateProximityColor();
-        UpdateHoldLock();
+        TickHammer(left, right);
     }
 
     // ─────────────────────────────────────────────────
@@ -282,18 +302,22 @@ public class FloorScaleController : MonoBehaviour
     private void CacheMeshVisualOrigin()
     {
         if (floorTarget == null) return;
-        Renderer r = floorTarget.GetComponentInChildren<Renderer>();
-        if (r == null)
+        Bounds bounds;
+        if (!TryGetCombinedBounds(floorTarget, out bounds))
         {
             _meshLocalCenter = Vector3.zero;
-            _meshVisualOrigin = floorTarget.position;
+            _meshVisualOrigin = referenceAnchor != null ? referenceAnchor.position : floorTarget.position;
             _baseMeshSize = Vector3.one;
             _meshOriginCached = true;
             return;
         }
 
         Vector3 cur = floorTarget.localScale;
-        Vector3 worldOffset = r.bounds.center - floorTarget.position; // 현 스케일 적용된 offset
+        Vector3 visualCenter = bounds.center;
+        if (referenceAnchor != null)
+            visualCenter = new Vector3(referenceAnchor.position.x, bounds.center.y, referenceAnchor.position.z);
+
+        Vector3 worldOffset = visualCenter - floorTarget.position; // 현 스케일 적용된 offset
         _meshLocalCenter = new Vector3(
             worldOffset.x / Mathf.Max(cur.x, 0.0001f),
             worldOffset.y / Mathf.Max(cur.y, 0.0001f),
@@ -303,7 +327,7 @@ public class FloorScaleController : MonoBehaviour
         _meshVisualOrigin = floorTarget.position + _meshLocalCenter;
 
         // 1배 메시 사이즈
-        Vector3 boundsSize = r.bounds.size;
+        Vector3 boundsSize = bounds.size;
         _baseMeshSize = new Vector3(
             boundsSize.x / Mathf.Max(cur.x, 0.0001f),
             boundsSize.y / Mathf.Max(cur.y, 0.0001f),
@@ -314,6 +338,31 @@ public class FloorScaleController : MonoBehaviour
     // ─────────────────────────────────────────────────
     // 근접 점수 / 색상 피드백
     // ─────────────────────────────────────────────────
+
+    private static bool TryGetCombinedBounds(Transform root, out Bounds bounds)
+    {
+        bounds = default;
+        if (root == null) return false;
+
+        Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+        bool hasBounds = false;
+        foreach (Renderer renderer in renderers)
+        {
+            if (renderer == null || renderer is LineRenderer) continue;
+
+            if (!hasBounds)
+            {
+                bounds = renderer.bounds;
+                hasBounds = true;
+            }
+            else
+            {
+                bounds.Encapsulate(renderer.bounds);
+            }
+        }
+
+        return hasBounds;
+    }
 
     private float GetProximityScore()
     {
@@ -343,31 +392,48 @@ public class FloorScaleController : MonoBehaviour
     }
 
     // ─────────────────────────────────────────────────
-    // Hold-to-Lock
+    // 망치 확정
     // ─────────────────────────────────────────────────
 
-    private void UpdateHoldLock()
+    private void TickHammer(Hand left, Hand right)
     {
         if (_locked) return;
-        if (IsInLockRange())
+        if (!IsInLockRange()) { _hammerHits.Clear(); return; }
+
+        if (left  != null && DetectHammerStrike(left))  RegisterHit();
+        if (right != null && DetectHammerStrike(right)) RegisterHit();
+    }
+
+    private bool DetectHammerStrike(Hand hand)
+    {
+        if (Time.time < _nextHammerTime) return false;
+        bool palmDown   = hand.PalmNormal.y  < hammerPalmDownThreshold;
+        bool fastDown   = hand.PalmVelocity.y < -hammerVelocity;
+        bool isHammer   = palmDown && fastDown;
+        bool triggered  = isHammer && !_wasHammerDown;
+        _wasHammerDown  = isHammer;
+        return triggered;
+    }
+
+    private void RegisterHit()
+    {
+        _nextHammerTime = Time.time + hammerCooldown;
+        _hammerHits.Add(Time.time);
+        // 시간 창 밖의 오래된 타격 제거
+        _hammerHits.RemoveAll(t => Time.time - t > hammerTimeWindow);
+        if (logTransitions)
+            Debug.Log($"[FloorScaleController] 망치 타격 {_hammerHits.Count}/{hammerHitCount}");
+        if (_hammerHits.Count >= hammerHitCount)
         {
-            _holdTimer += Time.deltaTime;
-            if (_holdTimer >= holdLockTime)
-            {
-                _holdTimer = 0f;
-                _locked = true;
-                StartCoroutine(LockSequence());
-            }
-        }
-        else
-        {
-            _holdTimer = 0f;
+            _hammerHits.Clear();
+            _locked = true;
+            StartCoroutine(LockSequence());
         }
     }
 
     private IEnumerator LockSequence()
     {
-        if (logTransitions) Debug.Log("[FloorScaleController] ★ Hold-to-Lock 확정 — Slam 연출 시작");
+        if (logTransitions) Debug.Log("[FloorScaleController] ★ 망치 3타 확정 — Slam 연출 시작");
 
         // 1) 정확히 목표 스케일로 0.2초 스냅
         Vector3 from = floorTarget.localScale;
@@ -581,9 +647,9 @@ public class FloorScaleController : MonoBehaviour
         // (LineRenderer의 -0.5~+0.5 큐브가 transform.scale에 곱해져 실제 사이즈가 됨)
         float k = targetScale.x; // 균일 스케일이라 한 축만 사용해도 OK
         _wireGO.transform.localScale = new Vector3(
-            _baseMeshSize.x * k * wireBaseSize.x,
-            _baseMeshSize.y * k * wireBaseSize.y,
-            _baseMeshSize.z * k * wireBaseSize.z);
+            _baseMeshSize.x * k * wireBaseSize.x * wireGuidePadding.x,
+            _baseMeshSize.y * k * wireBaseSize.y * wireGuidePadding.y,
+            _baseMeshSize.z * k * wireBaseSize.z * wireGuidePadding.z);
 
         _wireRenderer = _wireGO.AddComponent<LineRenderer>();
         _wireRenderer.useWorldSpace = false;

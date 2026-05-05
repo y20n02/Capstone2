@@ -443,4 +443,24 @@ public class PillarController : MonoBehaviour
         if (guidePlace)  guidePlace.SetActive(m == Mode.PlacePhase || m == Mode.Dragging);
         if (guideDone)   guideDone.SetActive(m == Mode.Done);
     }
+
+    // ─────────────────────────────────────────────────
+    // 하위 호환 스텁 (HandInteractionManager / PillarCapPlacer / PillarScaleKeyboardTester)
+    // ─────────────────────────────────────────────────
+
+    public enum PillarBuildState { Idle, Scaling, Placing, Done }
+    public PillarBuildState State { get; private set; } = PillarBuildState.Idle;
+    public int GridSlotIndex { get; set; } = -1;
+
+    public void SetState(PillarBuildState state) { State = state; }
+
+    public void AdjustScaleY(float delta)
+    {
+        if (scalePillar == null) return;
+        Vector3 s = scalePillar.localScale;
+        float next = Mathf.Clamp(s.y + delta, minScaleY, maxScaleY);
+        scalePillar.localScale = new Vector3(s.x, next, s.z);
+    }
+
+    public void OnCapFixed() { LockScale(); }
 }
