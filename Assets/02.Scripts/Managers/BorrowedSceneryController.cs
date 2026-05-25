@@ -42,18 +42,26 @@ public class BorrowedSceneryController : MonoBehaviour
     public float postSnapHold = 0.5f;
 
     [Header("카메라 줌인 피드백")]
-    [Tooltip("스냅 확정 시 카메라가 빨려들어가는 듯한 줌인 효과")]
+    [Tooltip("스냅 확정 시 카메라가 창틀로 빨려들어가는 듯한 강한 줌인")]
     public bool enableCameraZoom = true;
     [Tooltip("줌인 적용 카메라. 비워두면 Camera.main")]
     public Camera feedbackCamera;
-    [Tooltip("줌인 정도 (FOV 감소량, 도). 60 → 60-zoomAmount")]
-    public float zoomAmount = 12f;
+    [Tooltip("줌인 후 목표 FOV (도). 작을수록 강한 줌인. 25~30 권장")]
+    public float zoomTargetFov = 28f;
     [Tooltip("줌인 시간 (초)")]
-    public float zoomDuration = 1.2f;
-    [Tooltip("줌인 후 원래 FOV로 복귀하는 시간 (초). 0이면 복귀 안 함")]
-    public float zoomReturnDuration = 1.5f;
+    public float zoomDuration = 1.4f;
+    [Tooltip("줌인 후 원래 FOV로 복귀하는 시간 (초). 0이면 줌 유지")]
+    public float zoomReturnDuration = 0f;
     [Tooltip("줌인 시작까지 추가 지연 (초). postSnapHold 이후")]
     public float zoomDelay = 0f;
+
+    [Header("화면 플래시 (스냅 임팩트)")]
+    [Tooltip("스냅 직후 짧은 흰색 플래시")]
+    public bool enableSnapFlash = true;
+    [Tooltip("플래시 최대 알파")]
+    [Range(0f, 1f)] public float flashAlpha = 0.5f;
+    [Tooltip("플래시 길이 (초)")]
+    public float flashDuration = 0.35f;
 
     [Header("이벤트")]
     public UnityEvent onSceneStarted;
@@ -176,6 +184,7 @@ public class BorrowedSceneryController : MonoBehaviour
     {
         if (CurrentPhase != Phase.PaintingShown) return;
         onSnapped?.Invoke();
+        if (enableSnapFlash) StartCoroutine(SnapFlashRoutine());
         _transitionRoutine = StartCoroutine(TransitionRoutine());
     }
 
@@ -226,9 +235,8 @@ public class BorrowedSceneryController : MonoBehaviour
         if (cam == null) yield break;
 
         float startFov = cam.fieldOfView;
-        float targetFov = Mathf.Max(startFov - zoomAmount, 10f);
+        float targetFov = Mathf.Clamp(zoomTargetFov, 10f, startFov - 1f);
 
-        // 줌인
         float elapsed = 0f;
         while (elapsed < zoomDuration)
         {
@@ -240,11 +248,9 @@ public class BorrowedSceneryController : MonoBehaviour
         }
         cam.fieldOfView = targetFov;
 
-        // 풍경 reveal 완료 대기
         while (!_sceneryRevealDone && CurrentPhase == Phase.Transitioning)
             yield return null;
 
-        // 줌아웃 (옵션)
         if (zoomReturnDuration > 0f)
         {
             elapsed = 0f;
@@ -252,12 +258,52 @@ public class BorrowedSceneryController : MonoBehaviour
             {
                 elapsed += Time.deltaTime;
                 float t = Mathf.Clamp01(elapsed / zoomReturnDuration);
-                float eased = 1f - Mathf.Pow(1f - t, 2f); // EaseOutQuad
+                float eased = 1f - Mathf.Pow(1f - t, 2f);
                 cam.fieldOfView = Mathf.Lerp(targetFov, startFov, eased);
                 yield return null;
             }
             cam.fieldOfView = startFov;
         }
+    }
+
+    IEnumerator SnapFlashRoutine()
+    {
+        // 임시 Canvas + Image로 화면 플래시
+        var canvasGO = new GameObject("__SnapFlash");
+        canvasGO.transform.SetParent(transform);
+        var canvas = canvasGO.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 32767;
+        canvasGO.AddComponent<UnityEngine.UI.CanvasScaler>();
+
+        var imgGO = new GameObject("Flash");
+        imgGO.transform.SetParent(canvasGO.transform, false);
+        var img = imgGO.AddComponent<UnityEngine.UI.Image>();
+        img.color = new Color(1f, 1f, 1f, 0f);
+        var rt = img.rectTransform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+
+        float half = flashDuration * 0.5f;
+        float elapsed = 0f;
+        while (elapsed < half)
+        {
+            elapsed += Time.deltaTime;
+            float t = elapsed / half;
+            img.color = new Color(1f, 1f, 1f, Mathf.Lerp(0f, flashAlpha, t));
+            yield return null;
+        }
+        elapsed = 0f;
+        while (elapsed < half)
+        {
+            elapsed += Time.deltaTime;
+            float t = elapsed / half;
+            img.color = new Color(1f, 1f, 1f, Mathf.Lerp(flashAlpha, 0f, t));
+            yield return null;
+        }
+        Destroy(canvasGO);
     }
 
     void CheckTransitionComplete()

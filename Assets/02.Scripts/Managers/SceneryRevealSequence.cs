@@ -141,12 +141,16 @@ public class SceneryRevealSequence : MonoBehaviour
 
     IEnumerator RevealOne(GameObject go)
     {
-        // 빛 파티클
+        // 빛 파티클: prefab 있으면 사용, 없으면 자동 생성
         if (lightParticlePrefab != null)
         {
             var fx = Instantiate(lightParticlePrefab, go.transform.position, Quaternion.identity);
             if (particleLifetime > 0f)
                 Destroy(fx, particleLifetime);
+        }
+        else
+        {
+            StartCoroutine(AutoLightBurst(go.transform.position, particleLifetime));
         }
 
         // 원래 스케일 백업
@@ -192,6 +196,75 @@ public class SceneryRevealSequence : MonoBehaviour
         float c1 = popOvershoot - 1f;
         float c3 = c1 * 2.7f;
         return 1f + c3 * Mathf.Pow(t - 1f, 3f) + (c1 * 2.7f + c1) * Mathf.Pow(t - 1f, 2f);
+    }
+
+    /// <summary>
+    /// lightParticlePrefab 없을 때 sphere 여러 개로 자동 burst 효과 생성.
+    /// 위치에서 sphere 8개가 바깥으로 튀어나가며 작아지고 페이드아웃.
+    /// </summary>
+    IEnumerator AutoLightBurst(Vector3 worldPos, float lifetime)
+    {
+        if (lifetime <= 0f) lifetime = 1.2f;
+        const int sphereCount = 10;
+        const float burstRadius = 0.6f;
+        const float startSize = 0.06f;
+
+        var spheres = new GameObject[sphereCount];
+        var directions = new Vector3[sphereCount];
+        var shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Unlit/Color");
+
+        for (int i = 0; i < sphereCount; i++)
+        {
+            var s = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            s.name = "BurstParticle";
+            var col = s.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            s.transform.position = worldPos;
+            s.transform.localScale = Vector3.one * startSize;
+            var r = s.GetComponent<Renderer>();
+            var m = new Material(shader);
+            Color c = new Color(1f, 0.95f, 0.7f, 1f); // 따뜻한 황금빛
+            m.color = c;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            // transparent setup
+            if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+            if (m.HasProperty("_SrcBlend")) m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (m.HasProperty("_DstBlend")) m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 0);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            r.sharedMaterial = m;
+            spheres[i] = s;
+            directions[i] = Random.onUnitSphere;
+        }
+
+        float elapsed = 0f;
+        while (elapsed < lifetime)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / lifetime);
+            float ease = 1f - Mathf.Pow(1f - t, 3f);
+            float alpha = 1f - t;
+            for (int i = 0; i < sphereCount; i++)
+            {
+                if (spheres[i] == null) continue;
+                spheres[i].transform.position = worldPos + directions[i] * burstRadius * ease;
+                spheres[i].transform.localScale = Vector3.one * startSize * (1f + ease * 0.5f);
+                var r = spheres[i].GetComponent<Renderer>();
+                if (r != null)
+                {
+                    Color c = new Color(1f, 0.95f, 0.7f, alpha);
+                    var mpb = new MaterialPropertyBlock();
+                    r.GetPropertyBlock(mpb);
+                    mpb.SetColor("_BaseColor", c);
+                    r.SetPropertyBlock(mpb);
+                }
+            }
+            yield return null;
+        }
+        for (int i = 0; i < sphereCount; i++)
+            if (spheres[i] != null) Destroy(spheres[i]);
     }
 
     List<GameObject> OrderObjects()

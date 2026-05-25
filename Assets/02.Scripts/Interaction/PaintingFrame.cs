@@ -29,9 +29,13 @@ public class PaintingFrame : MonoBehaviour
         Done
     }
 
-    [Header("Leap")]
-    [Tooltip("비워두면 자동으로 LeapProvider 찾음")]
+    [Header("Hand Input")]
+    [Tooltip("손 입력 소스 (IHandInputSource). 비워두면 자동으로 활성 소스 검색.\n" +
+             "씬에 LeapHandInput + MouseHandInput 둘 다 있으면 MouseHandInput.active 토글로 전환 가능.")]
+    public MonoBehaviour handInputComponent;
+    [Tooltip("(레거시) 비워두면 자동 검색. handInputComponent가 우선.")]
     public LeapProvider leapProvider;
+    IHandInputSource _handInput;
 
     [Header("References")]
     [Tooltip("그림이 정렬돼야 할 창틀 위치/회전 (빈 GameObject)")]
@@ -137,8 +141,7 @@ public class PaintingFrame : MonoBehaviour
     Vector3 _grabAnchorPaintingPos; // 잡힌 순간 그림 위치 (스케일링 기준점)
     float _stateEnteredAt;
     float _snapAlignStartTime;
-    Hand _grabbingHand;
-    int _grabbingHandId = -1;
+    bool _grabbingLeftHand;          // 잡고 있는 손이 왼손인지 (HandInputSource로 추적)
 
     Coroutine _fadeRoutine;
 
@@ -163,12 +166,52 @@ public class PaintingFrame : MonoBehaviour
             _activeColorProp = PropBaseColor;
         }
 
-        if (leapProvider == null) leapProvider = FindObjectOfType<LeapProvider>();
+        // 손 입력 소스 결정 (우선순위: handInputComponent → 씬 검색 → LeapProvider 어댑터)
+        ResolveHandInputSource();
+
         if (targetCamera == null) targetCamera = Camera.main;
 
         _idleAnchorPos = transform.position;
         SetAlpha(0f);
         SetHaloAlpha(0f);
+    }
+
+    void ResolveHandInputSource()
+    {
+        _handInput = null;
+
+        // 1. Inspector에서 명시 set된 컴포넌트
+        if (handInputComponent is IHandInputSource explicitSrc && explicitSrc.IsActive)
+        {
+            _handInput = explicitSrc;
+            return;
+        }
+
+        // 2. 씬에서 활성 IHandInputSource 검색 (Mouse 우선, 그 다음 Leap)
+        var allSources = FindObjectsOfType<MonoBehaviour>();
+        IHandInputSource mouseSrc = null, leapSrc = null;
+        foreach (var mb in allSources)
+        {
+            if (mb is IHandInputSource src && src.IsActive)
+            {
+                if (mb is MouseHandInput && ((MouseHandInput)mb).active) mouseSrc = src;
+                else if (mb is LeapHandInput) leapSrc = src;
+            }
+        }
+        if (mouseSrc != null) _handInput = mouseSrc;
+        else if (leapSrc != null) _handInput = leapSrc;
+
+        // 3. fallback: LeapProvider 직접 어댑터 생성
+        if (_handInput == null)
+        {
+            if (leapProvider == null) leapProvider = FindObjectOfType<LeapProvider>();
+            if (leapProvider != null)
+            {
+                var adapter = gameObject.AddComponent<LeapHandInput>();
+                adapter.leapProvider = leapProvider;
+                _handInput = adapter;
+            }
+        }
     }
 
     void Update()
@@ -183,17 +226,60 @@ public class PaintingFrame : MonoBehaviour
             case State.Held:
                 TickHeld();
                 CheckAlignment();
-                PulseHalo(haloIdleTint, haloIdleAlpha, 0.15f);
+                // 정렬 가까움 정도에 따라 후광 색/세기 단계별
+                PulseHaloByProximity();
                 break;
             case State.SnapAligning:
                 TickHeld();
                 CheckAlignmentMaintained();
-                PulseHalo(haloSnapTint, haloSnapTint.a, 0.2f);
+                // 정렬 진행 — 빠른 골드 펄스
+                PulseHalo(haloSnapTint, haloSnapTint.a, 0.3f, haloPulseSpeed * 2.5f);
                 break;
             case State.Snapped:
-                PulseHalo(haloSnapTint, haloSnapTint.a, 0.25f);
+                PulseHalo(haloSnapTint, haloSnapTint.a, 0.4f, haloPulseSpeed * 3f);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Held 상태에서 정렬에 가까울수록 후광이 푸른빛 → 노란빛 → 골드빛으로 변하고 펄스 빨라짐.
+    /// 체험자가 "거의 다 왔다"는 직관적 피드백을 받음.
+    /// </summary>
+    void PulseHaloByProximity()
+    {
+        if (snapTarget == null || targetCamera == null)
+        {
+            PulseHalo(haloIdleTint, haloIdleAlpha, 0.15f);
+            return;
+        }
+
+        // 0=정렬 안 됨, 1=완벽 정렬 — viewport 거리 기반
+        float proximity = 0f;
+        if (useViewportSnap)
+        {
+            Vector3 pVP = targetCamera.WorldToViewportPoint(transform.position);
+            Vector3 sVP = targetCamera.WorldToViewportPoint(snapTarget.position);
+            if (pVP.z > 0 && sVP.z > 0)
+            {
+                float dist2D = Vector2.Distance(new Vector2(pVP.x, pVP.y), new Vector2(sVP.x, sVP.y));
+                // viewportSnapRadius * 4 (정렬 영향 시작점)에서 0, viewportSnapRadius에서 1
+                float maxRange = viewportSnapRadius * 4f;
+                proximity = 1f - Mathf.Clamp01((dist2D - viewportSnapRadius) / (maxRange - viewportSnapRadius));
+            }
+        }
+        else
+        {
+            float dist = Vector3.Distance(transform.position, snapTarget.position);
+            float maxRange = snapDistance * 4f;
+            proximity = 1f - Mathf.Clamp01((dist - snapDistance) / (maxRange - snapDistance));
+        }
+
+        // 색: 푸른빛 → 골드빛 lerp
+        Color color = Color.Lerp(haloIdleTint, haloSnapTint, proximity);
+        float alpha = Mathf.Lerp(haloIdleAlpha, haloSnapTint.a, proximity);
+        float pulseAmt = Mathf.Lerp(0.1f, 0.35f, proximity);
+        float speed = Mathf.Lerp(haloPulseSpeed, haloPulseSpeed * 2.5f, proximity);
+        PulseHalo(color, alpha, pulseAmt, speed);
     }
 
     // ──────────────────────────────────────────
@@ -219,8 +305,7 @@ public class PaintingFrame : MonoBehaviour
         transform.rotation = LookAtCameraRotation();
         SetAlpha(0f);
         SetHaloAlpha(0f);
-        _grabbingHand = null;
-        _grabbingHandId = -1;
+        _grabbingLeftHand = false;
         SetState(State.Hidden);
     }
 
@@ -270,6 +355,9 @@ public class PaintingFrame : MonoBehaviour
     {
         SetState(State.FadingOut);
         float startAlpha = _baseColor.a;
+        Vector3 startScale = transform.localScale;
+        // 창에 흡수되는 느낌 — 살짝 커졌다가 빨려들어가듯
+        Vector3 peakScale = startScale * 1.08f;
         float elapsed = 0f;
         while (elapsed < fadeOutDuration)
         {
@@ -278,8 +366,14 @@ public class PaintingFrame : MonoBehaviour
             float eased = t * t; // EaseInQuad
             SetAlpha(Mathf.Lerp(startAlpha, 0f, eased));
             SetHaloAlpha(Mathf.Lerp(haloSnapTint.a, 0f, eased));
+            // 스케일: 0→0.4 구간 커지다 0.4→1 구간 다시 안정 + 살짝 축소
+            float scaleT = t < 0.4f ? Mathf.SmoothStep(0f, 1f, t / 0.4f)
+                                     : 1f - Mathf.SmoothStep(0f, 1f, (t - 0.4f) / 0.6f);
+            Vector3 finalScale = Vector3.Lerp(startScale, peakScale, scaleT * 0.7f);
+            transform.localScale = finalScale;
             yield return null;
         }
+        transform.localScale = startScale;
         SetAlpha(0f);
         SetHaloAlpha(0f);
         gameObject.SetActive(false);
@@ -295,87 +389,76 @@ public class PaintingFrame : MonoBehaviour
     void TickAwaitingGrab()
     {
         if (Time.time - _stateEnteredAt < grabActivationDelay) return;
-        if (leapProvider == null) return;
+        if (_handInput == null) ResolveHandInputSource();
+        if (_handInput == null) return;
 
-        var hands = leapProvider.CurrentFrame.Hands;
-        for (int i = 0; i < hands.Count; i++)
+        // 양손 검사 — 먼저 valid + grab strength 만족하는 손 사용
+        TryGrabHand(_handInput.GetRightHand(), isLeft: false);
+        if (CurrentState != State.AwaitingGrab) return; // 이미 잡힘
+        TryGrabHand(_handInput.GetLeftHand(), isLeft: true);
+    }
+
+    void TryGrabHand(HandInputData hand, bool isLeft)
+    {
+        if (!hand.isValid) return;
+        if (hand.grabStrength < grabStrengthThreshold) return;
+
+        Vector3 palmPos = hand.worldPosition;
+
+        if (useCameraSpaceGrab && targetCamera != null)
         {
-            var hand = hands[i];
-            Vector3 palmPos = hand.PalmPosition;
-            if (hand.GrabStrength < grabStrengthThreshold) continue;
-
-            // 잡기 거리 판정: 두 가지 모드
-            if (useCameraSpaceGrab && targetCamera != null)
-            {
-                // 카메라 좌표계에서 손이 정면 영역 안에 있는지
-                Vector3 camLocal = targetCamera.transform.InverseTransformPoint(palmPos);
-                if (camLocal.z < 0f || camLocal.z > cameraSpaceGrabReach) continue;
-                if (Mathf.Abs(camLocal.x) > cameraSpaceGrabRadius) continue;
-                if (Mathf.Abs(camLocal.y) > cameraSpaceGrabRadius) continue;
-            }
-            else
-            {
-                // 그림 위치와의 직접 거리
-                float dist = Vector3.Distance(transform.position, palmPos);
-                if (dist > grabRadius) continue;
-
-                // 뒷면에서 잡기 방지: Unity Quad의 visible face는 transform.back(-Z) 방향
-                Vector3 toHand = (palmPos - transform.position).normalized;
-                if (Vector3.Dot(toHand, -transform.forward) < -0.3f) continue;
-            }
-
-            _grabbingHand = hand;
-            _grabbingHandId = hand.Id;
-            _grabOffset = transform.position - palmPos;
-            _grabAnchorHandPos = palmPos;
-            _grabAnchorPaintingPos = transform.position;
-            onGrabbed?.Invoke();
-            SetState(State.Held);
-            return;
+            Vector3 camLocal = targetCamera.transform.InverseTransformPoint(palmPos);
+            if (camLocal.z < 0f || camLocal.z > cameraSpaceGrabReach) return;
+            if (Mathf.Abs(camLocal.x) > cameraSpaceGrabRadius) return;
+            if (Mathf.Abs(camLocal.y) > cameraSpaceGrabRadius) return;
         }
+        else
+        {
+            float dist = Vector3.Distance(transform.position, palmPos);
+            if (dist > grabRadius) return;
+            Vector3 toHand = (palmPos - transform.position).normalized;
+            if (Vector3.Dot(toHand, -transform.forward) < -0.3f) return;
+        }
+
+        _grabbingLeftHand = isLeft;
+        _grabOffset = transform.position - palmPos;
+        _grabAnchorHandPos = palmPos;
+        _grabAnchorPaintingPos = transform.position;
+        onGrabbed?.Invoke();
+        SetState(State.Held);
     }
 
     void TickHeld()
     {
-        var hand = FindGrabbingHand();
-        if (hand == null)
-        {
-            // 손이 사라짐 → 놓침으로 처리
-            ReleaseGrab();
-            return;
-        }
+        if (_handInput == null) ResolveHandInputSource();
+        if (_handInput == null) { ReleaseGrab(); return; }
 
-        if (hand.GrabStrength < releaseStrengthThreshold)
-        {
-            ReleaseGrab();
-            return;
-        }
+        HandInputData hand = _grabbingLeftHand ? _handInput.GetLeftHand() : _handInput.GetRightHand();
+        if (!hand.isValid) { ReleaseGrab(); return; }
+        if (hand.grabStrength < releaseStrengthThreshold) { ReleaseGrab(); return; }
 
         // 위치 계산
         Vector3 targetPos;
         if (useFollowHandDirectly && targetCamera != null)
         {
-            // 그림이 손에서 카메라 forward 방향으로 일정 거리 떨어진 위치에 위치
-            Vector3 palmPos = hand.PalmPosition;
-            targetPos = palmPos + targetCamera.transform.forward * paintingDistanceFromHand;
+            // 그림이 손에서 카메라 forward 방향으로 일정 거리 떨어진 위치
+            targetPos = hand.worldPosition + targetCamera.transform.forward * paintingDistanceFromHand;
         }
         else
         {
-            // 비례 확장 방식 (이전)
-            Vector3 handDelta = (Vector3)hand.PalmPosition - _grabAnchorHandPos;
+            Vector3 handDelta = hand.worldPosition - _grabAnchorHandPos;
             targetPos = _grabAnchorPaintingPos + handDelta * Mathf.Max(handPositionScale, 0.0001f);
         }
         transform.position = Vector3.Lerp(transform.position, targetPos, positionSmoothing);
 
-        // 회전: 카메라 정면 + 옵션으로 손목 roll
+        // 회전
         Quaternion baseRot = LookAtCameraRotation();
         Quaternion targetRot = baseRot;
         if (useHandRoll && targetCamera != null)
         {
-            // 카메라 forward 축을 기준으로 손의 up 벡터가 카메라 up에서 얼마나 회전돼있는지 추출
             Vector3 camFwd = targetCamera.transform.forward;
             Vector3 camUp = targetCamera.transform.up;
-            Vector3 handUp = (Quaternion)hand.Rotation * Vector3.up;
+            Vector3 handUp = hand.rotation * Vector3.up;
             Vector3 projected = Vector3.ProjectOnPlane(handUp, camFwd);
             if (projected.sqrMagnitude > 0.0001f)
             {
@@ -470,26 +553,9 @@ public class PaintingFrame : MonoBehaviour
 
     void ReleaseGrab()
     {
-        _grabbingHand = null;
-        _grabbingHandId = -1;
         _idleAnchorPos = transform.position;
         onReleased?.Invoke();
         SetState(State.AwaitingGrab);
-    }
-
-    Hand FindGrabbingHand()
-    {
-        if (leapProvider == null || _grabbingHandId < 0) return null;
-        var hands = leapProvider.CurrentFrame.Hands;
-        for (int i = 0; i < hands.Count; i++)
-        {
-            if (hands[i].Id == _grabbingHandId)
-            {
-                _grabbingHand = hands[i];
-                return _grabbingHand;
-            }
-        }
-        return null;
     }
 
     // ──────────────────────────────────────────
@@ -519,10 +585,11 @@ public class PaintingFrame : MonoBehaviour
         haloRenderer.SetPropertyBlock(mpb);
     }
 
-    void PulseHalo(Color tint, float baseAlpha, float pulseAmount)
+    void PulseHalo(Color tint, float baseAlpha, float pulseAmount, float speedOverride = -1f)
     {
         if (haloRenderer == null) return;
-        float pulse = baseAlpha + Mathf.Sin(Time.time * haloPulseSpeed) * pulseAmount;
+        float speed = speedOverride > 0f ? speedOverride : haloPulseSpeed;
+        float pulse = baseAlpha + Mathf.Sin(Time.time * speed) * pulseAmount;
         var mpb = new MaterialPropertyBlock();
         haloRenderer.GetPropertyBlock(mpb);
         int prop = haloRenderer.sharedMaterial != null && haloRenderer.sharedMaterial.HasProperty("_BaseColor")

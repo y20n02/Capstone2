@@ -9582,6 +9582,74 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: af12c83c784b54145b78c4364b87e9b4, type: 3}
   m_PrefabInstance: {fileID: 1199911211}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1211426520
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1211426523}
+  - component: {fileID: 1211426522}
+  - component: {fileID: 1211426521}
+  m_Layer: 0
+  m_Name: HandInputManager
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1211426521
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1211426520}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2f7bff5eff829514a87ec10ff0d11af1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LeapHandInput
+  leapProvider: {fileID: 1164229053}
+--- !u!114 &1211426522
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1211426520}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 108ec5740d483754884c37b1a3ef359d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MouseHandInput
+  mainCamera: {fileID: 1743799415}
+  handDistance: 0.4
+  horizontalRange: 0.3
+  verticalRange: 0.25
+  smoothing: 0.2
+  maxGrabStrength: 1
+  grabRampSpeed: 8
+  active: 1
+  toggleActiveWithRightClick: 1
+  drawGizmos: 1
+--- !u!4 &1211426523
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1211426520}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1214431481
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -9818,13 +9886,16 @@ MonoBehaviour:
   sceneryReveal: {fileID: 1257931056}
   autoStartOnPlay: 1
   autoStartDelay: 0.3
-  postSnapHold: 0.5
+  postSnapHold: 0.3
   enableCameraZoom: 1
   feedbackCamera: {fileID: 1743799415}
-  zoomAmount: 15
-  zoomDuration: 1.2
-  zoomReturnDuration: 2
+  zoomTargetFov: 28
+  zoomDuration: 1.5
+  zoomReturnDuration: 0
   zoomDelay: 0
+  enableSnapFlash: 1
+  flashAlpha: 0.55
+  flashDuration: 0.4
   onSceneStarted:
     m_PersistentCalls:
       m_Calls: []
@@ -14911,6 +14982,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5ee9784137962a74baad93e6b606469b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PaintingFrame
+  handInputComponent: {fileID: 1211426522}
   leapProvider: {fileID: 0}
   snapTarget: {fileID: 290942129}
   haloRenderer: {fileID: 0}
@@ -393706,3 +393778,4 @@ SceneRoots:
   - {fileID: 290942129}
   - {fileID: 1257931058}
   - {fileID: 1964475658}
+  - {fileID: 1211426523}
