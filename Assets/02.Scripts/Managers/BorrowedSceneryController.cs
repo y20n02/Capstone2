@@ -311,8 +311,7 @@ public class BorrowedSceneryController : MonoBehaviour
     }
 
     /// <summary>
-    /// 풍경 등장 후 카메라가 미세하게 호흡 — 정적이지 않은 살아있는 느낌.
-    /// FOV가 매우 작은 진폭으로 sin 움직임.
+    /// 풍경 등장 후 카메라 호흡 — FOV 미세 sin + yaw 살짝 좌우 panning (정적이지 않은 풍경).
     /// </summary>
     IEnumerator CameraBreathingRoutine()
     {
@@ -320,17 +319,24 @@ public class BorrowedSceneryController : MonoBehaviour
         if (cam == null) yield break;
 
         float baseFov = cam.fieldOfView;
+        Quaternion baseRot = cam.transform.rotation;
         float startTime = Time.time;
-        // CurrentPhase == Done이 될 때까지 호흡 유지 (또는 영구)
+
         while (CurrentPhase == Phase.Done || CurrentPhase == Phase.Transitioning)
         {
             float t = Time.time - startTime;
-            // 4초 주기, ±0.4° 진폭
-            float offset = Mathf.Sin(t * 0.5f * Mathf.PI / 2f) * 0.4f;
-            cam.fieldOfView = baseFov + offset;
+            // FOV 호흡: 6초 주기, ±0.5°
+            float fovOffset = Mathf.Sin(t * (Mathf.PI * 2f / 6f)) * 0.5f;
+            cam.fieldOfView = baseFov + fovOffset;
+            // Yaw panning: 10초 주기, ±0.8° (천천히 좌우)
+            float yawOffset = Mathf.Sin(t * (Mathf.PI * 2f / 10f)) * 0.8f;
+            // Pitch micro: 7초 주기, ±0.3°
+            float pitchOffset = Mathf.Sin(t * (Mathf.PI * 2f / 7f)) * 0.3f;
+            cam.transform.rotation = baseRot * Quaternion.Euler(pitchOffset, yawOffset, 0f);
             yield return null;
         }
         cam.fieldOfView = baseFov;
+        cam.transform.rotation = baseRot;
     }
 
     IEnumerator CameraZoomRoutine()

@@ -44,13 +44,65 @@ PaintingShown
   └─ Done            ← 차경 완성, 줌인 유지
 ```
 
+## 인터랙션 디테일 (구현된 효과)
+
+### 그림 발견 단계 (AwaitingGrab)
+- 그림이 마루 위에 비스듬히(-15°, -12°) 놓인 채로 등장
+- 마법 빛 입자 16개가 외곽에서 그림 중심으로 모이며 그림 형성 (1.4초)
+- 사용자 손이 없을 땐 미세 호흡 (Sin idleBobAmplitude)
+- 손이 가까이 갈수록:
+  - 그림이 부드럽게 떠오름 (최대 8cm)
+  - 후광이 푸른빛 → 골드빛 lerp
+  - 회전이 마루 비스듬 → 정면 향함 lerp
+  - 손이 매우 가까우면 (proximity > 0.6) 그림이 손 쪽으로 살짝 끌려옴
+
+### 잡힘 단계 (Held)
+- 잡힌 순간 황금빛 펄스 사방으로 (GrabLightPulse, 10 spheres)
+- 그림이 탄성 진동 (1.15x → 0.92x → 1.0x, GrabPopFx)
+- 잡힘 직후 0.7초 동안 손→카메라 정면 거리가 0.05→0.23m로 증가 (들어 올리는 효과)
+- 손 이동에 따라 부드럽게 따라옴 (positionSmoothing 0.18)
+- 그림 회전이 카메라 정면을 향해 lerp
+
+### 정렬 단계 (Held → SnapAligning)
+- 손이 창문 위치에 가까울수록:
+  - 후광 푸른빛 → 골드빛 lerp + 펄스 빨라짐
+  - 창문의 SnapGuide 윤곽선 알파 강해짐
+- 정렬 정확히 (viewport 7% 이내) → SnapAligning 상태
+  - 후광 빠른 골드 펄스 (haloPulseSpeed × 2.5)
+  - SnapGuide 빠른 펄스
+  - 0.5초 유지 → 스냅
+
+### 스냅 + 전환 (Snapped → Transitioning)
+- 흰색 화면 플래시 (0.5초, alpha 0.45)
+- 0.1초 후 카메라 줌인 시작 (FOV 60° → 32°, 1.8초)
+- Genesis Burst — 그림 위치에서 24개 황금 sphere 사방 폭발 (1.8초)
+- 그림 페이드아웃 (1.0초) — 스케일 1.08x로 확대되며 흡수
+- 풍경 오브젝트들이 카메라 가까운 순서로:
+  - 각 위치에 18-sphere 빛 burst (햇살)
+  - SetActive + transparent material swap
+  - Alpha 페이드인 (0.8초, EaseOutQuart)
+  - Scale 0.7 → 1.08 → 1.0 bounce (EaseOutBack)
+  - 0.18초 간격으로 다음 오브젝트
+
+### 차경 완성 (Done)
+- 카메라 호흡 영구 (FOV ±0.5°, 6초 주기)
+- 미세 yaw 좌우 panning (±0.8°, 10초 주기)
+- 미세 pitch 진동 (±0.3°, 7초 주기)
+- 줌인 유지 (창틀 보일랑말랑 정도)
+
 ## 입력 방법
 
-### 마우스 (Claude Code 테스트용)
+### 마우스 (사용자 직접 테스트)
 - **마우스 위치** → 카메라 정면 가상 손 위치
 - **좌클릭 누름** → 주먹 (grab strength 1.0)
 - **좌클릭 뗌** → 손 펼침 (grab strength 0.0)
 - **우클릭** → 손 트래킹 활성/비활성 토글
+
+### Claude/스크립트 자동 테스트
+- `MouseHandInput.useSimulatedInput = true`
+- `MouseHandInput.simulatedWorldPos` 직접 set
+- `MouseHandInput.simulatedGrab` 직접 set
+- 사용자 마우스 입력 무시됨
 
 ### 립모션 (실제 체험)
 - **손을 카메라 정면 50cm 이내** 가져가기

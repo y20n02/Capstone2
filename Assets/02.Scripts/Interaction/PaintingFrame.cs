@@ -701,19 +701,36 @@ public class PaintingFrame : MonoBehaviour
 
     void TickIdleBob()
     {
-        // 손 접근 감지 — 손이 가까울수록 그림이 부드럽게 떠오르고 빛이 강해짐
+        // 손 접근 감지
         float handProximity = ComputeHandProximity();
 
-        // 호흡 — 손이 가까이 갈수록 진폭 미세하게 커짐
+        // 호흡
         float breath = Mathf.Sin(Time.time * idleBobSpeed) * idleBobAmplitude;
-        float lift = handProximity * 0.06f; // 손 가까이면 최대 6cm 들림
+        float lift = handProximity * 0.08f; // 손 가까이면 최대 8cm 들림
 
-        Vector3 p = _idleAnchorPos;
+        // 손이 매우 가까울 때 (proximity > 0.6) 그림이 손 방향으로 살짝 끌림
+        Vector3 anchorPos = _idleAnchorPos;
+        if (handProximity > 0.6f && _handInput != null)
+        {
+            var r = _handInput.GetRightHand();
+            var l = _handInput.GetLeftHand();
+            Vector3? handPos = null;
+            float bestDist = float.MaxValue;
+            if (r.isValid) { float d = Vector3.Distance(_idleAnchorPos, r.worldPosition); if (d < bestDist) { handPos = r.worldPosition; bestDist = d; } }
+            if (l.isValid) { float d = Vector3.Distance(_idleAnchorPos, l.worldPosition); if (d < bestDist) { handPos = l.worldPosition; bestDist = d; } }
+            if (handPos.HasValue)
+            {
+                // proximity 0.6→1.0 매핑: 0→0.1 거리 끌림
+                float attractT = Mathf.InverseLerp(0.6f, 1f, handProximity);
+                anchorPos = Vector3.Lerp(_idleAnchorPos, handPos.Value, attractT * 0.18f);
+            }
+        }
+
+        Vector3 p = anchorPos;
         p.y += breath + lift;
         transform.position = p;
 
-        // 회전: 카메라 정면을 향하되, 시작 시점의 살짝 기울어진 자세 유지
-        // 손이 가까울수록 정면으로 더 회전 (잡힐 준비)
+        // 회전: 손 가까울수록 정면 향함
         Quaternion target = Quaternion.Slerp(_idleStartRot, LookAtCameraRotation(), handProximity * 0.5f);
         transform.rotation = Quaternion.Slerp(transform.rotation, target, rotationSmoothing);
     }
