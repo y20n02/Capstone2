@@ -117,6 +117,16 @@ public class PaintingFrame : MonoBehaviour
     [Range(0f, 1f)] public float haloIdleAlpha = 0.4f;
     public float haloPulseSpeed = 2.5f;
 
+    [Header("정렬 가이드 (창문에 표시되는 윤곽선)")]
+    [Tooltip("창문 위치에 표시되는 반투명 가이드 Renderer. 그림과 같은 크기 Quad 권장.\n" +
+             "그림이 정렬에 가까이 갈수록 강해지고, 스냅 후 사라짐.")]
+    public Renderer snapGuideRenderer;
+    [Tooltip("AwaitingGrab/Held 기본 알파")]
+    [Range(0f, 1f)] public float guideBaseAlpha = 0.15f;
+    [Tooltip("정렬에 가까울 때 최대 알파")]
+    [Range(0f, 1f)] public float guideMaxAlpha = 0.6f;
+    public Color guideTint = new Color(1f, 0.9f, 0.6f, 1f);
+
     [Header("이벤트")]
     public UnityEvent onFadeInComplete;
     public UnityEvent onGrabbed;
@@ -222,59 +232,101 @@ public class PaintingFrame : MonoBehaviour
                 TickAwaitingGrab();
                 TickIdleBob();
                 PulseHalo(haloIdleTint, haloIdleAlpha, 0.15f);
+                UpdateSnapGuide(0f);  // 기본 알파
                 break;
             case State.Held:
                 TickHeld();
                 CheckAlignment();
-                // 정렬 가까움 정도에 따라 후광 색/세기 단계별
                 PulseHaloByProximity();
+                UpdateSnapGuide(ComputeProximity());  // 거리에 따라 강해짐
                 break;
             case State.SnapAligning:
                 TickHeld();
                 CheckAlignmentMaintained();
-                // 정렬 진행 — 빠른 골드 펄스
                 PulseHalo(haloSnapTint, haloSnapTint.a, 0.3f, haloPulseSpeed * 2.5f);
+                UpdateSnapGuide(1f);  // 최대 알파 + 강한 펄스
                 break;
             case State.Snapped:
                 PulseHalo(haloSnapTint, haloSnapTint.a, 0.4f, haloPulseSpeed * 3f);
+                UpdateSnapGuide(0f);  // 스냅 후 사라짐 (그림이 채움)
+                break;
+            case State.FadingOut:
+            case State.Done:
+                UpdateSnapGuide(0f);
                 break;
         }
     }
 
     /// <summary>
-    /// Held 상태에서 정렬에 가까울수록 후광이 푸른빛 → 노란빛 → 골드빛으로 변하고 펄스 빨라짐.
-    /// 체험자가 "거의 다 왔다"는 직관적 피드백을 받음.
+    /// 그림이 SnapTarget에 얼마나 가까운지 0~1로 반환.
+    /// PulseHaloByProximity와 UpdateSnapGuide에서 공유.
     /// </summary>
-    void PulseHaloByProximity()
+    float ComputeProximity()
     {
-        if (snapTarget == null || targetCamera == null)
-        {
-            PulseHalo(haloIdleTint, haloIdleAlpha, 0.15f);
-            return;
-        }
+        if (snapTarget == null) return 0f;
 
-        // 0=정렬 안 됨, 1=완벽 정렬 — viewport 거리 기반
-        float proximity = 0f;
-        if (useViewportSnap)
+        if (useViewportSnap && targetCamera != null)
         {
             Vector3 pVP = targetCamera.WorldToViewportPoint(transform.position);
             Vector3 sVP = targetCamera.WorldToViewportPoint(snapTarget.position);
-            if (pVP.z > 0 && sVP.z > 0)
-            {
-                float dist2D = Vector2.Distance(new Vector2(pVP.x, pVP.y), new Vector2(sVP.x, sVP.y));
-                // viewportSnapRadius * 4 (정렬 영향 시작점)에서 0, viewportSnapRadius에서 1
-                float maxRange = viewportSnapRadius * 4f;
-                proximity = 1f - Mathf.Clamp01((dist2D - viewportSnapRadius) / (maxRange - viewportSnapRadius));
-            }
+            if (pVP.z <= 0 || sVP.z <= 0) return 0f;
+            float dist2D = Vector2.Distance(new Vector2(pVP.x, pVP.y), new Vector2(sVP.x, sVP.y));
+            float maxRange = viewportSnapRadius * 4f;
+            return 1f - Mathf.Clamp01((dist2D - viewportSnapRadius) / (maxRange - viewportSnapRadius));
         }
         else
         {
             float dist = Vector3.Distance(transform.position, snapTarget.position);
             float maxRange = snapDistance * 4f;
-            proximity = 1f - Mathf.Clamp01((dist - snapDistance) / (maxRange - snapDistance));
+            return 1f - Mathf.Clamp01((dist - snapDistance) / (maxRange - snapDistance));
+        }
+    }
+
+    /// <summary>
+    /// 가이드 Quad 알파 업데이트. proximity 0=기본, 1=최대.
+    /// AwaitingGrab(proximity=0)에선 살짝 펄스해서 "여기로 가져와봐" 시각 단서.
+    /// </summary>
+    void UpdateSnapGuide(float proximity)
+    {
+        if (snapGuideRenderer == null) return;
+
+        float alpha;
+        if (CurrentState == State.AwaitingGrab)
+        {
+            // 살짝 펄스 (사용자 주의 유도)
+            alpha = guideBaseAlpha + Mathf.Sin(Time.time * 1.5f) * 0.05f;
+        }
+        else if (CurrentState == State.Held)
+        {
+            alpha = Mathf.Lerp(guideBaseAlpha, guideMaxAlpha, proximity);
+        }
+        else if (CurrentState == State.SnapAligning)
+        {
+            // 빠른 펄스
+            float pulse = guideMaxAlpha + Mathf.Sin(Time.time * 8f) * 0.15f;
+            alpha = Mathf.Clamp01(pulse);
+        }
+        else
+        {
+            alpha = 0f;
         }
 
-        // 색: 푸른빛 → 골드빛 lerp
+        Color c = guideTint;
+        c.a = alpha;
+        var mpb = new MaterialPropertyBlock();
+        snapGuideRenderer.GetPropertyBlock(mpb);
+        int prop = snapGuideRenderer.sharedMaterial != null && snapGuideRenderer.sharedMaterial.HasProperty("_BaseColor")
+            ? PropBaseColor : PropColor;
+        mpb.SetColor(prop, c);
+        snapGuideRenderer.SetPropertyBlock(mpb);
+    }
+
+    /// <summary>
+    /// Held 상태에서 정렬에 가까울수록 후광이 푸른빛 → 골드빛으로 변하고 펄스 빨라짐.
+    /// </summary>
+    void PulseHaloByProximity()
+    {
+        float proximity = ComputeProximity();
         Color color = Color.Lerp(haloIdleTint, haloSnapTint, proximity);
         float alpha = Mathf.Lerp(haloIdleAlpha, haloSnapTint.a, proximity);
         float pulseAmt = Mathf.Lerp(0.1f, 0.35f, proximity);
@@ -334,6 +386,10 @@ public class PaintingFrame : MonoBehaviour
     {
         SetState(State.FadingIn);
         transform.rotation = LookAtCameraRotation();
+
+        // 마법 효과 — 빛 입자가 외곽에서 그림 중심으로 모임
+        StartCoroutine(MagicEntranceFx(fadeInDuration));
+
         float elapsed = 0f;
         while (elapsed < fadeInDuration)
         {
@@ -349,6 +405,95 @@ public class PaintingFrame : MonoBehaviour
         onFadeInComplete?.Invoke();
         SetState(State.AwaitingGrab);
         _fadeRoutine = null;
+    }
+
+    /// <summary>
+    /// 그림이 페이드인되는 동안 따뜻한 빛 입자들이 외곽에서 그림 중심으로 모이는 효과.
+    /// </summary>
+    IEnumerator MagicEntranceFx(float duration)
+    {
+        const int count = 16;
+        float radius = Mathf.Max(transform.localScale.x, transform.localScale.y) * 0.7f;
+        var shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Unlit/Color");
+
+        var spheres = new GameObject[count];
+        var startPositions = new Vector3[count];
+
+        for (int i = 0; i < count; i++)
+        {
+            var s = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            s.name = "MagicParticle";
+            var col = s.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            s.transform.localScale = Vector3.one * 0.025f;
+            float angle = (i / (float)count) * Mathf.PI * 2f + Random.Range(-0.2f, 0.2f);
+            float r0 = radius * Random.Range(1.3f, 1.8f);
+            Vector3 dir = transform.right * Mathf.Cos(angle) + transform.up * Mathf.Sin(angle);
+            startPositions[i] = transform.position + dir * r0;
+            s.transform.position = startPositions[i];
+
+            var rend = s.GetComponent<Renderer>();
+            var m = new Material(shader);
+            Color c = new Color(1f, 0.95f, 0.7f, 0.8f);
+            m.color = c;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+            if (m.HasProperty("_SrcBlend")) m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (m.HasProperty("_DstBlend")) m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 0);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            rend.sharedMaterial = m;
+            spheres[i] = s;
+        }
+
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            float ease = t * t; // 가속하며 모임
+            for (int i = 0; i < count; i++)
+            {
+                if (spheres[i] == null) continue;
+                spheres[i].transform.position = Vector3.Lerp(startPositions[i], transform.position, ease);
+                float alpha = (1f - t) * 0.8f;
+                Color c = new Color(1f, 0.95f, 0.7f, alpha);
+                var r = spheres[i].GetComponent<Renderer>();
+                var mpb = new MaterialPropertyBlock();
+                r.GetPropertyBlock(mpb);
+                mpb.SetColor("_BaseColor", c);
+                r.SetPropertyBlock(mpb);
+            }
+            yield return null;
+        }
+        for (int i = 0; i < count; i++)
+            if (spheres[i] != null) Destroy(spheres[i]);
+    }
+
+    /// <summary>
+    /// 그림이 잡힌 직후 짧은 탄성 진동 (1.15배 → 0.92배 → 1.0배).
+    /// 사용자에게 "잡혔다" 강한 촉각 피드백.
+    /// </summary>
+    IEnumerator GrabPopFx()
+    {
+        Vector3 baseScale = transform.localScale;
+        float duration = 0.25f;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            // 0~0.4 → 1.15배, 0.4~0.7 → 0.92배, 0.7~1.0 → 1.0배
+            float factor;
+            if (t < 0.4f) factor = Mathf.Lerp(1f, 1.15f, t / 0.4f);
+            else if (t < 0.7f) factor = Mathf.Lerp(1.15f, 0.92f, (t - 0.4f) / 0.3f);
+            else factor = Mathf.Lerp(0.92f, 1f, (t - 0.7f) / 0.3f);
+            transform.localScale = baseScale * factor;
+            yield return null;
+        }
+        transform.localScale = baseScale;
     }
 
     IEnumerator FadeOutRoutine()
@@ -425,6 +570,7 @@ public class PaintingFrame : MonoBehaviour
         _grabAnchorHandPos = palmPos;
         _grabAnchorPaintingPos = transform.position;
         onGrabbed?.Invoke();
+        StartCoroutine(GrabPopFx());
         SetState(State.Held);
     }
 
