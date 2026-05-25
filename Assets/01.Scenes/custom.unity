@@ -2421,8 +2421,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 290942128}
   serializedVersion: 2
-  m_LocalRotation: {x: -0.0771571, y: 0.7028846, z: 0.0771571, w: 0.7028846}
-  m_LocalPosition: {x: 43.9, y: 4, z: -3}
+  m_LocalRotation: {x: -0.0070700007, y: 0.7070715, z: 0.0070700017, w: 0.7070715}
+  m_LocalPosition: {x: 45.5, y: 3.85, z: -3.0000002}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -9504,7 +9504,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.55, y: 0.5, z: 0.01}
+  m_LocalScale: {x: 0.4388, y: 0.4, z: 0.01}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 290942129}
@@ -9717,14 +9717,17 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MouseHandInput
   mainCamera: {fileID: 1743799415}
-  handDistance: 0.4
-  horizontalRange: 0.3
-  verticalRange: 0.25
-  smoothing: 0.2
+  handDistance: 0.8
+  horizontalRange: 0.35
+  verticalRange: 0.28
+  smoothing: 0.15
   maxGrabStrength: 1
   grabRampSpeed: 8
   active: 1
   toggleActiveWithRightClick: 1
+  useSimulatedInput: 0
+  simulatedWorldPos: {x: 0, y: 0, z: 0}
+  simulatedGrab: 0
   drawGizmos: 1
 --- !u!4 &1211426523
 Transform:
@@ -9976,17 +9979,19 @@ MonoBehaviour:
   painting: {fileID: 1964475653}
   sceneryReveal: {fileID: 1257931056}
   autoStartOnPlay: 1
-  autoStartDelay: 0.3
-  postSnapHold: 0.3
+  autoStartDelay: 0.8
+  postSnapHold: 0.4
   enableCameraZoom: 1
   feedbackCamera: {fileID: 1743799415}
-  zoomTargetFov: 28
-  zoomDuration: 1.5
+  zoomTargetFov: 32
+  zoomDuration: 1.8
   zoomReturnDuration: 0
-  zoomDelay: 0
+  zoomDelay: 0.1
   enableSnapFlash: 1
-  flashAlpha: 0.55
-  flashDuration: 0.4
+  flashAlpha: 0.45
+  flashDuration: 0.5
+  enableGenesisBurst: 1
+  enableCameraBreathing: 1
   onSceneStarted:
     m_PersistentCalls:
       m_Calls: []
@@ -15078,37 +15083,39 @@ MonoBehaviour:
   snapTarget: {fileID: 290942129}
   haloRenderer: {fileID: 0}
   targetCamera: {fileID: 1743799415}
-  grabRadius: 0.18
-  grabStrengthThreshold: 0.6
-  releaseStrengthThreshold: 0.4
+  grabRadius: 0.35
+  grabStrengthThreshold: 0.55
+  releaseStrengthThreshold: 0.35
   grabActivationDelay: 0.3
-  snapDistance: 0.12
-  snapAngle: 15
+  snapDistance: 0.4
+  snapAngle: 25
   snapHoldTime: 0.5
-  fadeInDuration: 1.2
-  fadeOutDuration: 0.8
-  positionSmoothing: 0.3
-  rotationSmoothing: 0.2
+  fadeInDuration: 1.4
+  fadeOutDuration: 1
+  positionSmoothing: 0.18
+  rotationSmoothing: 0.15
   useHandRoll: 0
   handPositionScale: 1
-  useCameraSpaceGrab: 1
+  useCameraSpaceGrab: 0
   cameraSpaceGrabReach: 0.5
   cameraSpaceGrabRadius: 0.3
   useFollowHandDirectly: 1
-  paintingDistanceFromHand: 0.6
+  paintingDistanceFromHand: 0.05
+  liftAfterGrabDuration: 0.7
+  liftAfterGrabExtra: 0.18
   useViewportSnap: 1
-  viewportSnapRadius: 0.08
-  viewportDepthTolerance: 10
+  viewportSnapRadius: 0.07
+  viewportDepthTolerance: 5
   idleBobAmplitude: 0.02
   idleBobSpeed: 0.8
   haloIdleTint: {r: 1, g: 0.95, b: 0.85, a: 0.4}
-  haloSnapTint: {r: 1, g: 0.85, b: 0.4, a: 0.85}
-  haloIdleAlpha: 0.4
-  haloPulseSpeed: 2.5
+  haloSnapTint: {r: 1, g: 0.85, b: 0.4, a: 0.95}
+  haloIdleAlpha: 0.35
+  haloPulseSpeed: 2
   snapGuideRenderer: {fileID: 1173305214}
-  guideBaseAlpha: 0.18
-  guideMaxAlpha: 0.65
-  guideTint: {r: 1, g: 0.9, b: 0.6, a: 1}
+  guideBaseAlpha: 0.13
+  guideMaxAlpha: 0.55
+  guideTint: {r: 1, g: 0.92, b: 0.65, a: 1}
   onFadeInComplete:
     m_PersistentCalls:
       m_Calls: []
@@ -15237,9 +15244,9 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1964475652}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0.7071068, z: 0, w: 0.7071067}
-  m_LocalPosition: {x: 48, y: 3.8, z: -3.0000005}
-  m_LocalScale: {x: 0.55, y: 0.5, z: 0.01}
+  m_LocalRotation: {x: -0.08758691, y: 0.8610063, z: -0.057335313, w: 0.49770412}
+  m_LocalPosition: {x: 44, y: 3.4766839, z: -3.574338}
+  m_LocalScale: {x: 0.4388, y: 0.4, z: 0.01}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}

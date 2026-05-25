@@ -63,6 +63,14 @@ public class BorrowedSceneryController : MonoBehaviour
     [Tooltip("플래시 길이 (초)")]
     public float flashDuration = 0.35f;
 
+    [Header("Genesis Burst (그림→풍경 빛 폭발)")]
+    [Tooltip("그림 위치에서 큰 빛이 사방으로 폭발 — 그림이 풍경의 모체가 되는 효과")]
+    public bool enableGenesisBurst = true;
+
+    [Header("카메라 호흡 (생명감)")]
+    [Tooltip("풍경 등장 후 카메라가 미세하게 호흡 (FOV 미세 sin)")]
+    public bool enableCameraBreathing = true;
+
     [Header("이벤트")]
     public UnityEvent onSceneStarted;
     public UnityEvent onPaintingGrabbed;
@@ -214,7 +222,11 @@ public class BorrowedSceneryController : MonoBehaviour
         if (postSnapHold > 0f)
             yield return new WaitForSeconds(postSnapHold);
 
-        // 카메라 줌인 시작 (병렬 코루틴)
+        // 🌟 Genesis Burst — 그림 위치에서 큰 빛 폭발 (그림이 풍경의 씨앗)
+        if (painting != null && enableGenesisBurst)
+            StartCoroutine(GenesisBurstRoutine(painting.transform.position));
+
+        // 카메라 줌인 시작
         if (enableCameraZoom) StartCoroutine(CameraZoomRoutine());
 
         if (zoomDelay > 0f) yield return new WaitForSeconds(zoomDelay);
@@ -222,11 +234,103 @@ public class BorrowedSceneryController : MonoBehaviour
         // 그림 페이드아웃 시작
         if (painting != null) painting.BeginFadeOut();
 
-        // SceneryRevealSequence는 firstDelay를 자체 보유 — 오버랩은 이미 거기서 제어
+        // 풍경 reveal — Genesis burst가 완전히 퍼진 후 등장
         if (sceneryReveal != null) sceneryReveal.TriggerReveal();
 
-        // 두 콜백(_paintingFadeOutDone, _sceneryRevealDone)을 통해 완료 감지
         _transitionRoutine = null;
+
+        // 풍경 reveal 완료까지 대기 후 카메라 호흡 시작
+        while (!_sceneryRevealDone && CurrentPhase == Phase.Transitioning)
+            yield return null;
+
+        if (enableCameraBreathing) StartCoroutine(CameraBreathingRoutine());
+    }
+
+    /// <summary>
+    /// 그림 위치에서 따뜻한 빛이 사방으로 폭발 — 그림이 풍경의 모체가 됨.
+    /// </summary>
+    IEnumerator GenesisBurstRoutine(Vector3 worldPos)
+    {
+        const int sphereCount = 24;
+        const float maxRadius = 2.5f;
+        const float duration = 1.8f;
+        var shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Unlit/Color");
+
+        var spheres = new GameObject[sphereCount];
+        var directions = new Vector3[sphereCount];
+        for (int i = 0; i < sphereCount; i++)
+        {
+            var s = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            s.name = "GenesisLight";
+            var col = s.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            s.transform.position = worldPos;
+            s.transform.localScale = Vector3.one * 0.12f;
+            var r = s.GetComponent<Renderer>();
+            var m = new Material(shader);
+            Color c = new Color(1f, 0.92f, 0.65f, 0.9f);
+            m.color = c;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_SrcBlend")) m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (m.HasProperty("_DstBlend")) m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One); // additive 빛
+            if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 0);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            r.sharedMaterial = m;
+            spheres[i] = s;
+            // 풍경 오브젝트 방향들로 (있으면) 또는 무작위
+            directions[i] = Random.onUnitSphere;
+        }
+
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            float ease = 1f - Mathf.Pow(1f - t, 4f); // EaseOutQuart
+            float radius = maxRadius * ease;
+            float alpha = Mathf.Pow(1f - t, 1.3f);
+            float scaleF = 1f + ease * 2.5f;
+            for (int i = 0; i < sphereCount; i++)
+            {
+                if (spheres[i] == null) continue;
+                spheres[i].transform.position = worldPos + directions[i] * radius;
+                spheres[i].transform.localScale = Vector3.one * 0.12f * scaleF;
+                var r = spheres[i].GetComponent<Renderer>();
+                Color c = new Color(1f, 0.92f, 0.65f, alpha * 0.9f);
+                var mpb = new MaterialPropertyBlock();
+                r.GetPropertyBlock(mpb);
+                mpb.SetColor("_BaseColor", c);
+                r.SetPropertyBlock(mpb);
+            }
+            yield return null;
+        }
+        for (int i = 0; i < sphereCount; i++)
+            if (spheres[i] != null) Destroy(spheres[i]);
+    }
+
+    /// <summary>
+    /// 풍경 등장 후 카메라가 미세하게 호흡 — 정적이지 않은 살아있는 느낌.
+    /// FOV가 매우 작은 진폭으로 sin 움직임.
+    /// </summary>
+    IEnumerator CameraBreathingRoutine()
+    {
+        Camera cam = feedbackCamera != null ? feedbackCamera : Camera.main;
+        if (cam == null) yield break;
+
+        float baseFov = cam.fieldOfView;
+        float startTime = Time.time;
+        // CurrentPhase == Done이 될 때까지 호흡 유지 (또는 영구)
+        while (CurrentPhase == Phase.Done || CurrentPhase == Phase.Transitioning)
+        {
+            float t = Time.time - startTime;
+            // 4초 주기, ±0.4° 진폭
+            float offset = Mathf.Sin(t * 0.5f * Mathf.PI / 2f) * 0.4f;
+            cam.fieldOfView = baseFov + offset;
+            yield return null;
+        }
+        cam.fieldOfView = baseFov;
     }
 
     IEnumerator CameraZoomRoutine()

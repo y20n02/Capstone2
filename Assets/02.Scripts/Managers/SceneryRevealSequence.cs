@@ -199,20 +199,21 @@ public class SceneryRevealSequence : MonoBehaviour
     }
 
     /// <summary>
-    /// lightParticlePrefab 없을 때 sphere 여러 개로 자동 burst 효과 생성.
-    /// 위치에서 sphere 8개가 바깥으로 튀어나가며 작아지고 페이드아웃.
+    /// 풍경 등장 위치에서 따뜻한 빛이 사방으로 퍼지는 효과 (햇살이 깨우는 느낌).
     /// </summary>
     IEnumerator AutoLightBurst(Vector3 worldPos, float lifetime)
     {
-        if (lifetime <= 0f) lifetime = 1.2f;
-        const int sphereCount = 10;
-        const float burstRadius = 0.6f;
-        const float startSize = 0.06f;
+        if (lifetime <= 0f) lifetime = 2.0f;
+        const int sphereCount = 18;
+        const float burstRadius = 1.2f;
+        const float startSize = 0.12f;
 
         var spheres = new GameObject[sphereCount];
         var directions = new Vector3[sphereCount];
         var shader = Shader.Find("Universal Render Pipeline/Unlit");
         if (shader == null) shader = Shader.Find("Unlit/Color");
+
+        Color warmGold = new Color(1f, 0.88f, 0.55f, 1f); // 따뜻한 황금빛 햇살
 
         for (int i = 0; i < sphereCount; i++)
         {
@@ -224,10 +225,8 @@ public class SceneryRevealSequence : MonoBehaviour
             s.transform.localScale = Vector3.one * startSize;
             var r = s.GetComponent<Renderer>();
             var m = new Material(shader);
-            Color c = new Color(1f, 0.95f, 0.7f, 1f); // 따뜻한 황금빛
-            m.color = c;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-            // transparent setup
+            m.color = warmGold;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", warmGold);
             if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
             if (m.HasProperty("_SrcBlend")) m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
             if (m.HasProperty("_DstBlend")) m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
@@ -244,17 +243,19 @@ public class SceneryRevealSequence : MonoBehaviour
         {
             elapsed += Time.deltaTime;
             float t = Mathf.Clamp01(elapsed / lifetime);
-            float ease = 1f - Mathf.Pow(1f - t, 3f);
-            float alpha = 1f - t;
+            // 빛이 빠르게 퍼졌다가 천천히 사라짐 (햇살이 비춤)
+            float radiusEase = 1f - Mathf.Pow(1f - t, 4f);
+            float alphaEase = Mathf.Pow(1f - t, 1.5f);
             for (int i = 0; i < sphereCount; i++)
             {
                 if (spheres[i] == null) continue;
-                spheres[i].transform.position = worldPos + directions[i] * burstRadius * ease;
-                spheres[i].transform.localScale = Vector3.one * startSize * (1f + ease * 0.5f);
+                spheres[i].transform.position = worldPos + directions[i] * burstRadius * radiusEase;
+                spheres[i].transform.localScale = Vector3.one * startSize * (1f + radiusEase * 1.5f);
                 var r = spheres[i].GetComponent<Renderer>();
                 if (r != null)
                 {
-                    Color c = new Color(1f, 0.95f, 0.7f, alpha);
+                    Color c = warmGold;
+                    c.a = alphaEase;
                     var mpb = new MaterialPropertyBlock();
                     r.GetPropertyBlock(mpb);
                     mpb.SetColor("_BaseColor", c);

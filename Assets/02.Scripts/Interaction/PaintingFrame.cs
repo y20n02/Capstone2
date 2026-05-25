@@ -96,6 +96,10 @@ public class PaintingFrame : MonoBehaviour
     public bool useFollowHandDirectly = true;
     [Tooltip("그림이 손에서 카메라 forward 방향으로 떨어진 거리 (m). 손의 손바닥 정면에 그림이 떠있는 느낌.")]
     public float paintingDistanceFromHand = 0.6f;
+    [Tooltip("잡힌 직후 그림이 손→카메라 정면으로 부드럽게 들어 올라가는 시간 (초)")]
+    public float liftAfterGrabDuration = 0.6f;
+    [Tooltip("잡힌 직후 그림이 손에서 카메라 정면으로 들리는 추가 거리 (m)")]
+    public float liftAfterGrabExtra = 0.15f;
 
     [Header("Viewport 기반 스냅 (카메라 시점에서 창문과 일치)")]
     [Tooltip("true면 SnapTarget transform과의 3D 거리 대신 카메라 viewport에서 위치/크기 매칭")]
@@ -146,12 +150,13 @@ public class PaintingFrame : MonoBehaviour
     Color _baseColor = Color.white;
 
     Vector3 _idleAnchorPos;
+    Quaternion _idleStartRot;        // 시작 시 그림 회전 (마루 위 비스듬한 자세)
     Vector3 _grabOffset;
-    Vector3 _grabAnchorHandPos;     // 잡힌 순간 손 위치 (스케일링 기준점)
-    Vector3 _grabAnchorPaintingPos; // 잡힌 순간 그림 위치 (스케일링 기준점)
+    Vector3 _grabAnchorHandPos;
+    Vector3 _grabAnchorPaintingPos;
     float _stateEnteredAt;
     float _snapAlignStartTime;
-    bool _grabbingLeftHand;          // 잡고 있는 손이 왼손인지 (HandInputSource로 추적)
+    bool _grabbingLeftHand;
 
     Coroutine _fadeRoutine;
 
@@ -182,6 +187,7 @@ public class PaintingFrame : MonoBehaviour
         if (targetCamera == null) targetCamera = Camera.main;
 
         _idleAnchorPos = transform.position;
+        _idleStartRot = transform.rotation; // 시작 회전 기억 (마루 위 비스듬)
         SetAlpha(0f);
         SetHaloAlpha(0f);
     }
@@ -231,8 +237,16 @@ public class PaintingFrame : MonoBehaviour
             case State.AwaitingGrab:
                 TickAwaitingGrab();
                 TickIdleBob();
-                PulseHalo(haloIdleTint, haloIdleAlpha, 0.15f);
-                UpdateSnapGuide(0f);  // 기본 알파
+                // 손 접근에 따라 후광이 강해짐 (그림이 "잡아주세요" 호소)
+                {
+                    float hp = ComputeHandProximity();
+                    Color tint = Color.Lerp(haloIdleTint, haloSnapTint, hp * 0.6f);
+                    float alpha = Mathf.Lerp(haloIdleAlpha, haloIdleAlpha + 0.35f, hp);
+                    float pulseAmt = Mathf.Lerp(0.1f, 0.25f, hp);
+                    float speed = Mathf.Lerp(haloPulseSpeed, haloPulseSpeed * 1.8f, hp);
+                    PulseHalo(tint, alpha, pulseAmt, speed);
+                }
+                UpdateSnapGuide(0f);
                 break;
             case State.Held:
                 TickHeld();
@@ -385,7 +399,9 @@ public class PaintingFrame : MonoBehaviour
     IEnumerator FadeInRoutine()
     {
         SetState(State.FadingIn);
-        transform.rotation = LookAtCameraRotation();
+        // 시작 위치/회전 캐시 (마루 위 비스듬한 자세 유지)
+        _idleAnchorPos = transform.position;
+        _idleStartRot = transform.rotation;
 
         // 마법 효과 — 빛 입자가 외곽에서 그림 중심으로 모임
         StartCoroutine(MagicEntranceFx(fadeInDuration));
@@ -473,19 +489,20 @@ public class PaintingFrame : MonoBehaviour
     }
 
     /// <summary>
-    /// 그림이 잡힌 직후 짧은 탄성 진동 (1.15배 → 0.92배 → 1.0배).
-    /// 사용자에게 "잡혔다" 강한 촉각 피드백.
+    /// 그림이 잡힌 직후 짧은 탄성 진동 + 빛 펄스 (그림이 깨어남).
     /// </summary>
     IEnumerator GrabPopFx()
     {
         Vector3 baseScale = transform.localScale;
-        float duration = 0.25f;
+        // 동시에 빛 펄스 (그림에서 사방으로 짧게)
+        StartCoroutine(GrabLightPulse(transform.position));
+
+        float duration = 0.3f;
         float elapsed = 0f;
         while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
             float t = Mathf.Clamp01(elapsed / duration);
-            // 0~0.4 → 1.15배, 0.4~0.7 → 0.92배, 0.7~1.0 → 1.0배
             float factor;
             if (t < 0.4f) factor = Mathf.Lerp(1f, 1.15f, t / 0.4f);
             else if (t < 0.7f) factor = Mathf.Lerp(1.15f, 0.92f, (t - 0.4f) / 0.3f);
@@ -494,6 +511,69 @@ public class PaintingFrame : MonoBehaviour
             yield return null;
         }
         transform.localScale = baseScale;
+    }
+
+    /// <summary>
+    /// 잡힌 순간 그림 위치에서 황금빛이 사방으로 짧게 펄스 — "그림이 깨어남".
+    /// </summary>
+    IEnumerator GrabLightPulse(Vector3 worldPos)
+    {
+        const int count = 10;
+        const float radius = 0.5f;
+        const float duration = 0.6f;
+        var shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Unlit/Color");
+
+        var spheres = new GameObject[count];
+        var directions = new Vector3[count];
+        Color warmGold = new Color(1f, 0.92f, 0.7f, 0.9f);
+
+        for (int i = 0; i < count; i++)
+        {
+            var s = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            s.name = "GrabPulse";
+            var col = s.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            s.transform.position = worldPos;
+            s.transform.localScale = Vector3.one * 0.04f;
+            var r = s.GetComponent<Renderer>();
+            var m = new Material(shader);
+            m.color = warmGold;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", warmGold);
+            if (m.HasProperty("_SrcBlend")) m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (m.HasProperty("_DstBlend")) m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            if (m.HasProperty("_ZWrite")) m.SetInt("_ZWrite", 0);
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            r.sharedMaterial = m;
+            spheres[i] = s;
+            float angle = (i / (float)count) * Mathf.PI * 2f;
+            directions[i] = transform.right * Mathf.Cos(angle) + transform.up * Mathf.Sin(angle);
+        }
+
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            float ease = 1f - Mathf.Pow(1f - t, 3f);
+            float alpha = Mathf.Pow(1f - t, 1.5f);
+            for (int i = 0; i < count; i++)
+            {
+                if (spheres[i] == null) continue;
+                spheres[i].transform.position = worldPos + directions[i] * radius * ease;
+                var r = spheres[i].GetComponent<Renderer>();
+                Color c = warmGold;
+                c.a = alpha;
+                var mpb = new MaterialPropertyBlock();
+                r.GetPropertyBlock(mpb);
+                mpb.SetColor("_BaseColor", c);
+                r.SetPropertyBlock(mpb);
+            }
+            yield return null;
+        }
+        for (int i = 0; i < count; i++)
+            if (spheres[i] != null) Destroy(spheres[i]);
     }
 
     IEnumerator FadeOutRoutine()
@@ -587,8 +667,12 @@ public class PaintingFrame : MonoBehaviour
         Vector3 targetPos;
         if (useFollowHandDirectly && targetCamera != null)
         {
-            // 그림이 손에서 카메라 forward 방향으로 일정 거리 떨어진 위치
-            targetPos = hand.worldPosition + targetCamera.transform.forward * paintingDistanceFromHand;
+            // 잡힌 직후 시간에 따라 손→카메라 정면 거리가 늘어남 (들어 올리는 효과)
+            float timeSinceGrab = Time.time - _stateEnteredAt;
+            float liftT = Mathf.Clamp01(timeSinceGrab / Mathf.Max(liftAfterGrabDuration, 0.01f));
+            float liftEase = 1f - Mathf.Pow(1f - liftT, 3f); // EaseOutCubic
+            float currentDistance = paintingDistanceFromHand + liftAfterGrabExtra * liftEase;
+            targetPos = hand.worldPosition + targetCamera.transform.forward * currentDistance;
         }
         else
         {
@@ -617,11 +701,46 @@ public class PaintingFrame : MonoBehaviour
 
     void TickIdleBob()
     {
-        float offset = Mathf.Sin(Time.time * idleBobSpeed) * idleBobAmplitude;
+        // 손 접근 감지 — 손이 가까울수록 그림이 부드럽게 떠오르고 빛이 강해짐
+        float handProximity = ComputeHandProximity();
+
+        // 호흡 — 손이 가까이 갈수록 진폭 미세하게 커짐
+        float breath = Mathf.Sin(Time.time * idleBobSpeed) * idleBobAmplitude;
+        float lift = handProximity * 0.06f; // 손 가까이면 최대 6cm 들림
+
         Vector3 p = _idleAnchorPos;
-        p.y += offset;
+        p.y += breath + lift;
         transform.position = p;
-        transform.rotation = Quaternion.Slerp(transform.rotation, LookAtCameraRotation(), rotationSmoothing);
+
+        // 회전: 카메라 정면을 향하되, 시작 시점의 살짝 기울어진 자세 유지
+        // 손이 가까울수록 정면으로 더 회전 (잡힐 준비)
+        Quaternion target = Quaternion.Slerp(_idleStartRot, LookAtCameraRotation(), handProximity * 0.5f);
+        transform.rotation = Quaternion.Slerp(transform.rotation, target, rotationSmoothing);
+    }
+
+    /// <summary>
+    /// 가장 가까운 손이 그림에서 얼마나 가까운지 0~1로 반환.
+    /// 그림 발견/접근 단계의 시각 피드백에 사용.
+    /// </summary>
+    float ComputeHandProximity()
+    {
+        if (_handInput == null) return 0f;
+        float minDist = float.MaxValue;
+        var r = _handInput.GetRightHand();
+        if (r.isValid)
+        {
+            float d = Vector3.Distance(transform.position, r.worldPosition);
+            if (d < minDist) minDist = d;
+        }
+        var l = _handInput.GetLeftHand();
+        if (l.isValid)
+        {
+            float d = Vector3.Distance(transform.position, l.worldPosition);
+            if (d < minDist) minDist = d;
+        }
+        if (minDist == float.MaxValue) return 0f;
+        // 1.0m 멀리=0, grabRadius 가까이=1
+        return 1f - Mathf.Clamp01((minDist - grabRadius) / (1.0f - grabRadius));
     }
 
     void CheckAlignment()

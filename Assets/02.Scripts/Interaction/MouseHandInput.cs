@@ -44,6 +44,12 @@ public class MouseHandInput : MonoBehaviour, IHandInputSource
     [Tooltip("우클릭 토글: 손 활성/비활성")]
     public bool toggleActiveWithRightClick = true;
 
+    [Header("외부 시뮬레이션 (자동 테스트용)")]
+    [Tooltip("true면 마우스 무시하고 simulatedPosition/simulatedGrab 사용. Claude/스크립트가 자동 테스트할 때.")]
+    public bool useSimulatedInput = false;
+    public Vector3 simulatedWorldPos;
+    [Range(0f, 1f)] public float simulatedGrab = 0f;
+
     [Header("Visualization")]
     [Tooltip("씬 뷰에서 가상 손 위치 표시")]
     public bool drawGizmos = true;
@@ -65,6 +71,14 @@ public class MouseHandInput : MonoBehaviour, IHandInputSource
         {
             mainCamera = Camera.main;
             if (mainCamera == null) return;
+        }
+
+        // 외부 시뮬레이션 모드 — 마우스 무시하고 simulated 값 사용
+        if (useSimulatedInput)
+        {
+            _currentWorldPos = Vector3.Lerp(_currentWorldPos, simulatedWorldPos, 1f - Mathf.Pow(smoothing, Time.deltaTime * 60f));
+            _currentGrab = Mathf.MoveTowards(_currentGrab, simulatedGrab, grabRampSpeed * Time.deltaTime);
+            return;
         }
 
         // 우클릭으로 활성 토글
@@ -100,7 +114,7 @@ public class MouseHandInput : MonoBehaviour, IHandInputSource
         {
             worldPosition = _currentWorldPos,
             grabStrength = _currentGrab,
-            isValid = active && mainCamera != null,
+            isValid = (useSimulatedInput || active) && mainCamera != null,
             isLeft = false,
             rotation = mainCamera != null ? Quaternion.LookRotation(mainCamera.transform.forward, mainCamera.transform.up) : Quaternion.identity
         };
