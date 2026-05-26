@@ -9711,7 +9711,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1211426520}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 108ec5740d483754884c37b1a3ef359d, type: 3}
   m_Name: 
@@ -15078,7 +15078,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5ee9784137962a74baad93e6b606469b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PaintingFrame
-  handInputComponent: {fileID: 0}
+  handInputComponent: {fileID: 1211426522}
   leapProvider: {fileID: 0}
   snapTarget: {fileID: 290942129}
   haloRenderer: {fileID: 0}
@@ -20986,6 +20986,14 @@ PrefabInstance:
       propertyPath: m_Name
       value: XR Leap Provider Manager
       objectReference: {fileID: 0}
+    - target: {fileID: 5270838610523157747, guid: d1c00f89ef60a3446ad9eef2d361e2a1, type: 3}
+      propertyPath: m_Enabled
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5270838610523157747, guid: d1c00f89ef60a3446ad9eef2d361e2a1, type: 3}
+      propertyPath: leapXRServiceProvider
+      value: 
+      objectReference: {fileID: 0}
     - target: {fileID: 5270838610523157748, guid: d1c00f89ef60a3446ad9eef2d361e2a1, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
@@ -21072,7 +21080,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 2137574320}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 411881740}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: f030d099579fe8440835574fa89c2020, type: 3}
   m_Name: 
