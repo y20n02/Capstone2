@@ -423,8 +423,8 @@ public class PaintingFrame : MonoBehaviour
         _idleAnchorPos = transform.position;
         _idleStartRot = transform.rotation;
 
-        // 마법 효과 — 빛 입자가 외곽에서 그림 중심으로 모임
-        StartCoroutine(MagicEntranceFx(fadeInDuration));
+        // 마법 효과 — 빛 입자가 외곽에서 그림 중심으로 모임 (ParticleSystem 기반)
+        StartCoroutine(MagicEntranceFxAdvanced(fadeInDuration));
 
         float elapsed = 0f;
         while (elapsed < fadeInDuration)
@@ -445,6 +445,27 @@ public class PaintingFrame : MonoBehaviour
 
     /// <summary>
     /// 그림이 페이드인되는 동안 따뜻한 빛 입자들이 외곽에서 그림 중심으로 모이는 효과.
+    /// ParticleSystem 기반 고급 효과.
+    /// </summary>
+    IEnumerator MagicEntranceFxAdvanced(float duration)
+    {
+        float radius = Mathf.Max(transform.localScale.x, transform.localScale.y) * 1.5f;
+        ParticleEffects.CreateConvergeFx(transform, new ParticleEffects.ConvergeParams
+        {
+            name = "MagicEntrance",
+            count = 30,
+            duration = duration * 0.4f,
+            particleLifetime = duration * 0.9f,
+            outerRadius = radius,
+            sizeMin = 0.04f,
+            sizeMax = 0.09f,
+            color = new Color(1.6f, 1.3f, 0.7f, 1f) // HDR 황금 (Bloom 호환)
+        });
+        yield return null;
+    }
+
+    /// <summary>
+    /// (구) sphere mesh 기반 효과 — 더 이상 사용 안 함, ParticleEffects 사용
     /// </summary>
     IEnumerator MagicEntranceFx(float duration)
     {
@@ -514,8 +535,21 @@ public class PaintingFrame : MonoBehaviour
     IEnumerator GrabPopFx()
     {
         Vector3 baseScale = transform.localScale;
-        // 동시에 빛 펄스 (그림에서 사방으로 짧게)
-        StartCoroutine(GrabLightPulse(transform.position));
+        // 동시에 빛 펄스 (ParticleSystem 기반)
+        ParticleEffects.CreateBurst(transform.position, new ParticleEffects.BurstParams
+        {
+            name = "GrabPulse",
+            count = 16,
+            duration = 0.1f,
+            particleLifetime = 0.6f,
+            speedMin = 0.8f, speedMax = 1.5f,
+            sizeMin = 0.04f, sizeMax = 0.08f,
+            shapeRadius = 0.02f,
+            gravity = 0f,
+            color = new Color(1.8f, 1.3f, 0.6f, 1f), // HDR 황금
+            shape = ParticleSystemShapeType.Sphere,
+            useTrail = false
+        });
 
         float duration = 0.3f;
         float elapsed = 0f;

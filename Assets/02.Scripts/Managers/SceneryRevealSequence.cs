@@ -150,7 +150,21 @@ public class SceneryRevealSequence : MonoBehaviour
         }
         else
         {
-            StartCoroutine(AutoLightBurst(go.transform.position, particleLifetime));
+            // ParticleSystem 기반 햇살 burst
+            ParticleEffects.CreateBurst(go.transform.position, new ParticleEffects.BurstParams
+            {
+                name = "SceneryLightBurst",
+                count = 24,
+                duration = 0.15f,
+                particleLifetime = particleLifetime > 0 ? particleLifetime : 1.8f,
+                speedMin = 1.0f, speedMax = 2.5f,
+                sizeMin = 0.06f, sizeMax = 0.18f,
+                shapeRadius = 0.08f,
+                gravity = -0.2f, // 위로 떠오름
+                color = new Color(1.9f, 1.5f, 0.8f, 1f), // HDR 햇살
+                shape = ParticleSystemShapeType.Sphere,
+                useTrail = false
+            });
         }
 
         // 원래 스케일 백업

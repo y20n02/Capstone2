@@ -226,7 +226,7 @@ public class BorrowedSceneryController : MonoBehaviour
 
         // 🌟 Genesis Burst — 그림 위치에서 큰 빛 폭발 (그림이 풍경의 씨앗)
         if (painting != null && enableGenesisBurst)
-            StartCoroutine(GenesisBurstRoutine(painting.transform.position));
+            StartCoroutine(GenesisBurstAdvanced(painting.transform.position));
 
         // 카메라 줌인 시작
         if (enableCameraZoom) StartCoroutine(CameraZoomRoutine());
@@ -250,7 +250,43 @@ public class BorrowedSceneryController : MonoBehaviour
 
     /// <summary>
     /// 그림 위치에서 따뜻한 빛이 사방으로 폭발 — 그림이 풍경의 모체가 됨.
+    /// ParticleSystem 기반 고급 효과 (HDR + Bloom 호환).
     /// </summary>
+    IEnumerator GenesisBurstAdvanced(Vector3 worldPos)
+    {
+        // 메인 폭발 (큰 입자)
+        ParticleEffects.CreateBurst(worldPos, new ParticleEffects.BurstParams
+        {
+            name = "GenesisCore",
+            count = 45,
+            duration = 0.15f,
+            particleLifetime = 2.2f,
+            speedMin = 1.5f, speedMax = 3.5f,
+            sizeMin = 0.08f, sizeMax = 0.18f,
+            shapeRadius = 0.05f,
+            gravity = -0.3f, // 살짝 떠오르는 느낌
+            color = new Color(2f, 1.5f, 0.7f, 1f), // HDR 황금 (Bloom 강하게 빛남)
+            shape = ParticleSystemShapeType.Sphere,
+            useTrail = false // trail 끔 (검은 선 방지)
+        });
+        // 부드러운 광휘 (느리고 큰 입자)
+        ParticleEffects.CreateBurst(worldPos, new ParticleEffects.BurstParams
+        {
+            name = "GenesisGlow",
+            count = 20,
+            duration = 0.2f,
+            particleLifetime = 3f,
+            speedMin = 0.3f, speedMax = 0.9f,
+            sizeMin = 0.15f, sizeMax = 0.35f,
+            shapeRadius = 0.1f,
+            gravity = -0.1f,
+            color = new Color(1.8f, 1.5f, 1.0f, 0.7f),
+            shape = ParticleSystemShapeType.Sphere,
+            useTrail = false
+        });
+        yield return null;
+    }
+
     IEnumerator GenesisBurstRoutine(Vector3 worldPos)
     {
         const int sphereCount = 24;
