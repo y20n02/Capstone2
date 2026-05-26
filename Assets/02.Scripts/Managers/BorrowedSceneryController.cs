@@ -52,7 +52,9 @@ public class BorrowedSceneryController : MonoBehaviour
     public float zoomDuration = 1.4f;
     [Tooltip("줌인 후 원래 FOV로 복귀하는 시간 (초). 0이면 줌 유지")]
     public float zoomReturnDuration = 0f;
-    [Tooltip("줌인 시작까지 추가 지연 (초). postSnapHold 이후")]
+    [Tooltip("[카메라만의 지연] 그림 페이드아웃/풍경 등장이 시작된 후, 카메라 줌인이 시작될 때까지의 추가 지연 (초). 0이면 풍경과 함께 시작.")]
+    public float cameraZoomStartDelay = 0f;
+    [Tooltip("[전체 지연] postSnapHold 이후 풍경 등장 전체 시작 추가 지연 (보통 0)")]
     public float zoomDelay = 0f;
 
     [Header("화면 플래시 (스냅 임팩트)")]
@@ -343,6 +345,10 @@ public class BorrowedSceneryController : MonoBehaviour
     {
         Camera cam = feedbackCamera != null ? feedbackCamera : Camera.main;
         if (cam == null) yield break;
+
+        // 카메라만의 추가 지연 (풍경 등장은 이미 시작됐을 수도)
+        if (cameraZoomStartDelay > 0f)
+            yield return new WaitForSeconds(cameraZoomStartDelay);
 
         float startFov = cam.fieldOfView;
         float targetFov = Mathf.Clamp(zoomTargetFov, 10f, startFov - 1f);

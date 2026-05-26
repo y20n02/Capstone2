@@ -9828,6 +9828,7 @@ MonoBehaviour:
   zoomTargetFov: 32
   zoomDuration: 3
   zoomReturnDuration: 0
+  cameraZoomStartDelay: 1
   zoomDelay: 1
   enableSnapFlash: 1
   flashAlpha: 0.45
