@@ -10,7 +10,7 @@ public class LeapHandInput : MonoBehaviour, IHandInputSource
     [Tooltip("비워두면 자동으로 LeapProvider 검색")]
     public LeapProvider leapProvider;
 
-    public bool IsActive => leapProvider != null;
+    public bool IsActive => isActiveAndEnabled && leapProvider != null;
 
     void Awake()
     {

@@ -54,7 +54,8 @@ public class MouseHandInput : MonoBehaviour, IHandInputSource
     [Tooltip("씬 뷰에서 가상 손 위치 표시")]
     public bool drawGizmos = true;
 
-    public bool IsActive => active;
+    // enabled + active 둘 다 검사 — 컴포넌트 체크박스 끄거나 active 필드 끄면 비활성
+    public bool IsActive => isActiveAndEnabled && active;
 
     Vector3 _targetWorldPos;
     Vector3 _currentWorldPos;

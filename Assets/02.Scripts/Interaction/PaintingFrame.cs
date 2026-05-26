@@ -192,46 +192,60 @@ public class PaintingFrame : MonoBehaviour
         SetHaloAlpha(0f);
     }
 
+    // Cached sources (씬 검색 한 번만 — 매 프레임 호출 시 부담 방지)
+    MouseHandInput _cachedMouseInput;
+    LeapHandInput _cachedLeapInput;
+
     void ResolveHandInputSource()
     {
-        _handInput = null;
-
-        // 1. Inspector에서 명시 set된 컴포넌트
+        // 1. Inspector에서 명시 set된 컴포넌트가 활성이면 우선
         if (handInputComponent is IHandInputSource explicitSrc && explicitSrc.IsActive)
         {
             _handInput = explicitSrc;
             return;
         }
 
-        // 2. 씬에서 활성 IHandInputSource 검색 (Mouse 우선, 그 다음 Leap)
-        var allSources = FindObjectsOfType<MonoBehaviour>();
-        IHandInputSource mouseSrc = null, leapSrc = null;
-        foreach (var mb in allSources)
+        // 2. Cached MouseHandInput — Mouse가 활성이면 사용
+        if (_cachedMouseInput == null) _cachedMouseInput = FindObjectOfType<MouseHandInput>(true);
+        if (_cachedMouseInput != null && _cachedMouseInput.IsActive)
         {
-            if (mb is IHandInputSource src && src.IsActive)
-            {
-                if (mb is MouseHandInput && ((MouseHandInput)mb).active) mouseSrc = src;
-                else if (mb is LeapHandInput) leapSrc = src;
-            }
+            _handInput = _cachedMouseInput;
+            return;
         }
-        if (mouseSrc != null) _handInput = mouseSrc;
-        else if (leapSrc != null) _handInput = leapSrc;
 
-        // 3. fallback: LeapProvider 직접 어댑터 생성
-        if (_handInput == null)
+        // 3. Cached LeapHandInput — Mouse 비활성 시 Leap 사용
+        if (_cachedLeapInput == null) _cachedLeapInput = FindObjectOfType<LeapHandInput>(true);
+        if (_cachedLeapInput != null && _cachedLeapInput.IsActive)
         {
-            if (leapProvider == null) leapProvider = FindObjectOfType<LeapProvider>();
-            if (leapProvider != null)
-            {
-                var adapter = gameObject.AddComponent<LeapHandInput>();
-                adapter.leapProvider = leapProvider;
-                _handInput = adapter;
-            }
+            _handInput = _cachedLeapInput;
+            return;
         }
+
+        // 4. 최후 fallback — LeapProvider 어댑터 자동 생성 (한 번만)
+        var existingAdapter = GetComponent<LeapHandInput>();
+        if (existingAdapter != null)
+        {
+            _handInput = existingAdapter;
+            return;
+        }
+        if (leapProvider == null) leapProvider = FindObjectOfType<LeapProvider>();
+        if (leapProvider != null)
+        {
+            var adapter = gameObject.AddComponent<LeapHandInput>();
+            adapter.leapProvider = leapProvider;
+            _handInput = adapter;
+            return;
+        }
+
+        _handInput = null;
     }
 
     void Update()
     {
+        // 손 입력 소스가 비활성화됐으면 (사용자가 MouseHandInput 컴포넌트 끄는 등) 재검색
+        if (_handInput == null || !_handInput.IsActive)
+            ResolveHandInputSource();
+
         switch (CurrentState)
         {
             case State.AwaitingGrab:

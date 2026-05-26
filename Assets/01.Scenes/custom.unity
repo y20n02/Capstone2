@@ -15078,7 +15078,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5ee9784137962a74baad93e6b606469b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PaintingFrame
-  handInputComponent: {fileID: 1211426522}
+  handInputComponent: {fileID: 0}
   leapProvider: {fileID: 0}
   snapTarget: {fileID: 290942129}
   haloRenderer: {fileID: 0}
@@ -15095,16 +15095,16 @@ MonoBehaviour:
   positionSmoothing: 0.18
   rotationSmoothing: 0.15
   useHandRoll: 0
-  handPositionScale: 1
-  useCameraSpaceGrab: 0
-  cameraSpaceGrabReach: 0.5
-  cameraSpaceGrabRadius: 0.3
-  useFollowHandDirectly: 1
+  handPositionScale: 5
+  useCameraSpaceGrab: 1
+  cameraSpaceGrabReach: 0.8
+  cameraSpaceGrabRadius: 0.5
+  useFollowHandDirectly: 0
   paintingDistanceFromHand: 0.05
   liftAfterGrabDuration: 0.7
   liftAfterGrabExtra: 0.18
   useViewportSnap: 1
-  viewportSnapRadius: 0.07
+  viewportSnapRadius: 0.08
   viewportDepthTolerance: 5
   idleBobAmplitude: 0.02
   idleBobSpeed: 0.8
