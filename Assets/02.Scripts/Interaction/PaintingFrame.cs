@@ -594,9 +594,7 @@ public class PaintingFrame : MonoBehaviour
     {
         SetState(State.FadingOut);
         float startAlpha = _baseColor.a;
-        Vector3 startScale = transform.localScale;
-        // 창에 흡수되는 느낌 — 살짝 커졌다가 빨려들어가듯
-        Vector3 peakScale = startScale * 1.08f;
+        Vector3 fixedScale = transform.localScale; // 스냅된 크기 그대로 유지 (SnapGuide 크기와 일치)
         float elapsed = 0f;
         while (elapsed < fadeOutDuration)
         {
@@ -605,14 +603,11 @@ public class PaintingFrame : MonoBehaviour
             float eased = t * t; // EaseInQuad
             SetAlpha(Mathf.Lerp(startAlpha, 0f, eased));
             SetHaloAlpha(Mathf.Lerp(haloSnapTint.a, 0f, eased));
-            // 스케일: 0→0.4 구간 커지다 0.4→1 구간 다시 안정 + 살짝 축소
-            float scaleT = t < 0.4f ? Mathf.SmoothStep(0f, 1f, t / 0.4f)
-                                     : 1f - Mathf.SmoothStep(0f, 1f, (t - 0.4f) / 0.6f);
-            Vector3 finalScale = Vector3.Lerp(startScale, peakScale, scaleT * 0.7f);
-            transform.localScale = finalScale;
+            // 크기 변경 없이 그 자리에서 그대로 사라짐 (창에 녹아드는 느낌)
+            transform.localScale = fixedScale;
             yield return null;
         }
-        transform.localScale = startScale;
+        transform.localScale = fixedScale;
         SetAlpha(0f);
         SetHaloAlpha(0f);
         gameObject.SetActive(false);
@@ -828,10 +823,25 @@ public class PaintingFrame : MonoBehaviour
     IEnumerator SnapLerpRoutine()
     {
         SetState(State.Snapped);
-        // SnapTarget 위치/회전으로 짧게 lerp (0.2초)
+        // SnapTarget 위치/회전/크기로 짧게 lerp (0.25초)
         Vector3 startPos = transform.position;
         Quaternion startRot = transform.rotation;
-        float dur = 0.2f;
+        Vector3 startScale = transform.localScale;
+
+        // 타겟 scale: SnapGuide가 있으면 그 크기로 변환 (창문 정확한 크기와 일치)
+        Vector3 targetScale = startScale;
+        if (snapGuideRenderer != null)
+        {
+            Vector3 guideWorldScale = snapGuideRenderer.transform.lossyScale;
+            Vector3 parentScale = transform.parent != null ? transform.parent.lossyScale : Vector3.one;
+            targetScale = new Vector3(
+                guideWorldScale.x / Mathf.Max(parentScale.x, 0.0001f),
+                guideWorldScale.y / Mathf.Max(parentScale.y, 0.0001f),
+                startScale.z  // 두께는 그림 원본 유지
+            );
+        }
+
+        float dur = 0.25f;
         float elapsed = 0f;
         while (elapsed < dur)
         {
@@ -840,10 +850,12 @@ public class PaintingFrame : MonoBehaviour
             float eased = 1f - Mathf.Pow(1f - t, 3f);
             transform.position = Vector3.Lerp(startPos, snapTarget.position, eased);
             transform.rotation = Quaternion.Slerp(startRot, snapTarget.rotation, eased);
+            transform.localScale = Vector3.Lerp(startScale, targetScale, eased);
             yield return null;
         }
         transform.position = snapTarget.position;
         transform.rotation = snapTarget.rotation;
+        transform.localScale = targetScale;
         onSnapped?.Invoke();
     }
 
