@@ -4914,7 +4914,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 2498955206568363585, guid: e7e358565e530214c97adba8c82fedc6, type: 3}
       propertyPath: m_LocalRotation.z
-      value: -0
+      value: -7.1054257e-15
       objectReference: {fileID: 0}
     - target: {fileID: 2663542754682003954, guid: e7e358565e530214c97adba8c82fedc6, type: 3}
       propertyPath: m_LocalPosition.x
@@ -9822,7 +9822,7 @@ MonoBehaviour:
   sceneryReveal: {fileID: 1257931056}
   autoStartOnPlay: 1
   autoStartDelay: 0.8
-  postSnapHold: 0.4
+  postSnapHold: 1.2
   enableCameraZoom: 1
   feedbackCamera: {fileID: 1743799415}
   zoomTargetFov: 32
@@ -13038,7 +13038,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1756386089}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 45938521a3442c04493d611720dc08ca, type: 3}
   m_Name: 
