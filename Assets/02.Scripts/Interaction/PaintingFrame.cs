@@ -58,12 +58,18 @@ public class PaintingFrame : MonoBehaviour
     public float grabActivationDelay = 0.3f;
 
     [Header("Snap 임계값")]
-    [Tooltip("창틀에서 그림까지 (m)")]
+    [Tooltip("창틀에서 그림까지 (m, useViewportSnap=false 일 때)")]
     public float snapDistance = 0.12f;
     [Tooltip("정렬 각도 (도)")]
     public float snapAngle = 15f;
-    [Tooltip("정렬 유지 시간 (초)")]
-    public float snapHoldTime = 0.4f;
+    [Tooltip("정렬 유지 시간 (초). 0이면 시간 hold 없이 손 펴기로만 스냅")]
+    public float snapHoldTime = 0f;
+
+    [Header("Snap 트리거 — 손 펴기")]
+    [Tooltip("정렬 후 손 펴서 스냅 — 사용자가 의식적으로 풀어놓을 때 풍경 등장 (차경 정신)")]
+    public bool snapOnHandRelease = true;
+    [Tooltip("정렬 후 grab 강도가 이 값 아래로 떨어지면 스냅 (손을 펴는 동작)")]
+    [Range(0f, 1f)] public float snapReleaseGrabThreshold = 0.45f;
 
     [Header("Fade")]
     [Tooltip("그림 등장 시간 (초)")]
@@ -670,7 +676,12 @@ public class PaintingFrame : MonoBehaviour
 
         HandInputData hand = _grabbingLeftHand ? _handInput.GetLeftHand() : _handInput.GetRightHand();
         if (!hand.isValid) { ReleaseGrab(); return; }
-        if (hand.grabStrength < releaseStrengthThreshold) { ReleaseGrab(); return; }
+        // SnapAligning 상태에선 손 펴기가 스냅 트리거이므로 release 무시
+        if (hand.grabStrength < releaseStrengthThreshold && CurrentState != State.SnapAligning)
+        {
+            ReleaseGrab();
+            return;
+        }
 
         // 위치 계산
         Vector3 targetPos;
@@ -785,7 +796,20 @@ public class PaintingFrame : MonoBehaviour
             SetState(State.Held);
             return;
         }
-        if (Time.time - _snapAlignStartTime >= snapHoldTime)
+
+        // 트리거 1: 손 펴기 (사용자가 의식적으로 풀어놓음) — 차경 정신
+        if (snapOnHandRelease && _handInput != null)
+        {
+            HandInputData hand = _grabbingLeftHand ? _handInput.GetLeftHand() : _handInput.GetRightHand();
+            if (hand.isValid && hand.grabStrength < snapReleaseGrabThreshold)
+            {
+                ConfirmSnap();
+                return;
+            }
+        }
+
+        // 트리거 2: 시간 hold (snapHoldTime > 0 일 때만)
+        if (snapHoldTime > 0f && Time.time - _snapAlignStartTime >= snapHoldTime)
         {
             ConfirmSnap();
         }
