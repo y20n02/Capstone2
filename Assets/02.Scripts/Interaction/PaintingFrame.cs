@@ -909,14 +909,75 @@ public class PaintingFrame : MonoBehaviour
 #if UNITY_EDITOR
     void OnDrawGizmosSelected()
     {
-        Gizmos.color = new Color(0f, 1f, 0.5f, 0.4f);
-        Gizmos.DrawWireSphere(transform.position, grabRadius);
+        Camera cam = targetCamera != null ? targetCamera : Camera.main;
+
+        // ─── 잡기 영역 시각화 ───
+        if (useCameraSpaceGrab && cam != null)
+        {
+            // 카메라 정면 박스: z 0~Reach, x/y ±Radius
+            var oldMatrix = Gizmos.matrix;
+            Gizmos.matrix = cam.transform.localToWorldMatrix;
+
+            // 채워진 박스 (반투명)
+            Gizmos.color = new Color(0.3f, 0.9f, 1f, 0.08f);
+            Vector3 center = new Vector3(0f, 0f, cameraSpaceGrabReach * 0.5f);
+            Vector3 size = new Vector3(cameraSpaceGrabRadius * 2f, cameraSpaceGrabRadius * 2f, cameraSpaceGrabReach);
+            Gizmos.DrawCube(center, size);
+
+            // 윤곽선
+            Gizmos.color = new Color(0.3f, 0.9f, 1f, 0.8f);
+            Gizmos.DrawWireCube(center, size);
+
+            // 깊이별 격자 (시각적 가이드)
+            for (int i = 1; i < 4; i++)
+            {
+                float z = (cameraSpaceGrabReach / 4f) * i;
+                Gizmos.color = new Color(0.3f, 0.9f, 1f, 0.25f);
+                Gizmos.DrawWireCube(new Vector3(0, 0, z), new Vector3(cameraSpaceGrabRadius * 2f, cameraSpaceGrabRadius * 2f, 0.001f));
+            }
+
+            Gizmos.matrix = oldMatrix;
+        }
+        else
+        {
+            // 직접 거리 모드 — 그림 주변 sphere
+            Gizmos.color = new Color(0f, 1f, 0.5f, 0.4f);
+            Gizmos.DrawWireSphere(transform.position, grabRadius);
+        }
+
+        // ─── 스냅 영역 시각화 ───
         if (snapTarget != null)
         {
-            Gizmos.color = new Color(1f, 0.8f, 0f, 0.6f);
-            Gizmos.DrawWireSphere(snapTarget.position, snapDistance);
-            Gizmos.DrawLine(transform.position, snapTarget.position);
+            if (useViewportSnap && cam != null)
+            {
+                // viewport 거리 → world 거리 변환 (SnapTarget 깊이 기준)
+                Vector3 toSnap = snapTarget.position - cam.transform.position;
+                float depth = Mathf.Abs(Vector3.Dot(toSnap, cam.transform.forward));
+                float halfFovTan = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                float worldRadius = depth * halfFovTan * 2f * viewportSnapRadius;
+
+                // 채움
+                Gizmos.color = new Color(1f, 0.85f, 0.3f, 0.15f);
+                Gizmos.DrawSphere(snapTarget.position, worldRadius);
+                // 윤곽
+                Gizmos.color = new Color(1f, 0.85f, 0.3f, 0.9f);
+                Gizmos.DrawWireSphere(snapTarget.position, worldRadius);
+
+                // 그림 → SnapTarget 연결 라인
+                Gizmos.color = new Color(1f, 0.85f, 0.3f, 0.4f);
+                Gizmos.DrawLine(transform.position, snapTarget.position);
+            }
+            else
+            {
+                Gizmos.color = new Color(1f, 0.8f, 0f, 0.6f);
+                Gizmos.DrawWireSphere(snapTarget.position, snapDistance);
+                Gizmos.DrawLine(transform.position, snapTarget.position);
+            }
         }
+
+        // ─── 현재 그림 위치 (작은 마커) ───
+        Gizmos.color = new Color(0.5f, 1f, 0.5f, 0.8f);
+        Gizmos.DrawWireSphere(transform.position, 0.04f);
     }
 #endif
 }
