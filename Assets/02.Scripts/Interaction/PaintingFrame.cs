@@ -444,24 +444,66 @@ public class PaintingFrame : MonoBehaviour
     }
 
     /// <summary>
-    /// 그림이 페이드인되는 동안 따뜻한 빛 입자들이 외곽에서 그림 중심으로 모이는 효과.
-    /// ParticleSystem 기반 고급 효과.
+    /// 그림 페이드인 동안 3단계 마법 효과 — spiral converge + ambient halo + surface emergence
     /// </summary>
     IEnumerator MagicEntranceFxAdvanced(float duration)
     {
         float radius = Mathf.Max(transform.localScale.x, transform.localScale.y) * 1.5f;
-        ParticleEffects.CreateConvergeFx(transform, new ParticleEffects.ConvergeParams
+
+        // ── 1. Outer ambient drift (페이드인 처음부터, 큰 부드러운 빛이 떠다님) ──
+        ParticleEffects.CreateBurst(transform.position, new ParticleEffects.BurstParams
         {
-            name = "MagicEntrance",
-            count = 30,
-            duration = duration * 0.4f,
-            particleLifetime = duration * 0.9f,
-            outerRadius = radius,
-            sizeMin = 0.04f,
-            sizeMax = 0.09f,
-            color = new Color(1.6f, 1.3f, 0.7f, 1f) // HDR 황금 (Bloom 호환)
+            name = "EntranceAmbient",
+            count = 14,
+            duration = duration * 0.6f,                     // 천천히 spawn
+            particleLifetime = duration * 0.95f,
+            speedMin = 0.05f, speedMax = 0.2f,              // 거의 정지 (떠다님)
+            sizeMin = 0.14f, sizeMax = 0.28f,               // 큰 부드러운 빛
+            shapeRadius = radius * 0.9f,                    // 그림 주변
+            gravity = -0.02f,                                // 살짝 떠오름
+            color = new Color(1.3f, 1.1f, 0.75f, 0.55f),    // 부드러운 황금
+            shape = ParticleSystemShapeType.Sphere,
+            useTrail = false
         });
-        yield return null;
+
+        // ── 2. Spiral converge (외곽 → 중심으로 회전하며 모임) ──
+        var convergeFx = ParticleEffects.CreateConvergeFx(transform, new ParticleEffects.ConvergeParams
+        {
+            name = "EntranceConverge",
+            count = 36,                                      // 더 많은 입자
+            duration = duration * 0.5f,
+            particleLifetime = duration * 0.85f,
+            outerRadius = radius * 1.2f,                     // 더 멀리서 출발
+            sizeMin = 0.035f,
+            sizeMax = 0.085f,
+            color = new Color(1.8f, 1.4f, 0.7f, 1f)         // HDR 황금
+        });
+        // spiral 강도 키워서 회전하며 모임
+        var attractor = convergeFx.GetComponent<ParticleConvergeAttractor>();
+        if (attractor != null)
+        {
+            attractor.spiralStrength = 4.5f;                // 강한 spiral
+            attractor.attractStrength = 5f;
+            attractor.damping = 0.94f;
+        }
+
+        // ── 3. Surface emergence — 페이드인 중반 후 그림 표면에서 작은 별빛 솟아남 ──
+        yield return new WaitForSeconds(duration * 0.55f);
+        Vector3 surfacePos = transform.position + transform.forward * 0.01f;
+        ParticleEffects.CreateBurst(surfacePos, new ParticleEffects.BurstParams
+        {
+            name = "EntranceSparkles",
+            count = 28,
+            duration = duration * 0.35f,
+            particleLifetime = duration * 0.6f,
+            speedMin = 0.1f, speedMax = 0.4f,
+            sizeMin = 0.015f, sizeMax = 0.045f,             // 작은 별빛
+            shapeRadius = Mathf.Max(transform.localScale.x, transform.localScale.y) * 0.55f,
+            gravity = -0.1f,                                // 위로 떠오름
+            color = new Color(2.6f, 2.1f, 1.3f, 1f),        // HDR 노란 sparkle (Bloom 강함)
+            shape = ParticleSystemShapeType.Sphere,
+            useTrail = false
+        });
     }
 
     /// <summary>

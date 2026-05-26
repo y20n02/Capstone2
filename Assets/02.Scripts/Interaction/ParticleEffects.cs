@@ -265,6 +265,8 @@ public class ParticleConvergeAttractor : MonoBehaviour
     public Transform targetTransform;
     public float duration = 1.5f;
     public float attractStrength = 8f;
+    public float spiralStrength = 3f;    // 0 = 직선 끌림, >0 = spiral
+    public float damping = 0.93f;         // 감속 (낮을수록 천천히 정착)
     ParticleSystem _ps;
     ParticleSystem.Particle[] _buffer;
     float _elapsed;
@@ -272,7 +274,7 @@ public class ParticleConvergeAttractor : MonoBehaviour
     void Awake()
     {
         _ps = GetComponent<ParticleSystem>();
-        _buffer = new ParticleSystem.Particle[64];
+        _buffer = new ParticleSystem.Particle[128];
     }
 
     void LateUpdate()
@@ -284,16 +286,26 @@ public class ParticleConvergeAttractor : MonoBehaviour
         int count = _ps.GetParticles(_buffer);
         Vector3 target = targetTransform.position;
         float dt = Time.deltaTime;
+        // 시간이 갈수록 attractor 강도 증가 (점점 빨리 모임)
+        float t = _elapsed / duration;
+        float attractScale = Mathf.Lerp(1f, 2.5f, t);
+
         for (int i = 0; i < count; i++)
         {
             Vector3 toCenter = target - _buffer[i].position;
             float dist = toCenter.magnitude;
             if (dist > 0.001f)
             {
-                Vector3 force = toCenter.normalized * attractStrength;
+                Vector3 dir = toCenter / dist;
+                // Tangent — spiral 방향 (target 평면에서 회전)
+                Vector3 tangent = Vector3.Cross(dir, Vector3.up).normalized;
+                if (tangent.sqrMagnitude < 0.0001f)
+                    tangent = Vector3.Cross(dir, Vector3.right).normalized;
+
+                Vector3 force = dir * attractStrength * attractScale
+                              + tangent * spiralStrength;
                 _buffer[i].velocity += force * dt;
-                // 가까울수록 더 강하게
-                _buffer[i].velocity *= 0.95f;
+                _buffer[i].velocity *= damping;
             }
         }
         _ps.SetParticles(_buffer, count);
