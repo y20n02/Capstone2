@@ -535,18 +535,53 @@ public class PaintingFrame : MonoBehaviour
     IEnumerator GrabPopFx()
     {
         Vector3 baseScale = transform.localScale;
-        // 동시에 빛 펄스 (ParticleSystem 기반)
-        ParticleEffects.CreateBurst(transform.position, new ParticleEffects.BurstParams
+        Vector3 pos = transform.position;
+
+        // ── 1. Core flash — 빠른 황금빛 사방 폭발 ──
+        ParticleEffects.CreateBurst(pos, new ParticleEffects.BurstParams
         {
-            name = "GrabPulse",
-            count = 16,
-            duration = 0.1f,
-            particleLifetime = 0.6f,
-            speedMin = 0.8f, speedMax = 1.5f,
-            sizeMin = 0.04f, sizeMax = 0.08f,
+            name = "GrabCore",
+            count = 18,
+            duration = 0.05f,
+            particleLifetime = 0.55f,
+            speedMin = 1.2f, speedMax = 2.2f,
+            sizeMin = 0.04f, sizeMax = 0.09f,
             shapeRadius = 0.02f,
             gravity = 0f,
-            color = new Color(1.8f, 1.3f, 0.6f, 1f), // HDR 황금
+            color = new Color(2.2f, 1.5f, 0.6f, 1f), // HDR 황금 (Bloom 강하게)
+            shape = ParticleSystemShapeType.Sphere,
+            useTrail = false
+        });
+
+        // ── 2. Soft halo — 큰 부드러운 빛, 천천히 떠오름 ──
+        ParticleEffects.CreateBurst(pos, new ParticleEffects.BurstParams
+        {
+            name = "GrabHalo",
+            count = 8,
+            duration = 0.08f,
+            particleLifetime = 1.3f,
+            speedMin = 0.2f, speedMax = 0.5f,
+            sizeMin = 0.18f, sizeMax = 0.32f,
+            shapeRadius = 0.08f,
+            gravity = -0.25f,                          // 위로 떠오름
+            color = new Color(1.5f, 1.3f, 0.9f, 0.7f), // 부드러운 미백색
+            shape = ParticleSystemShapeType.Sphere,
+            useTrail = false
+        });
+
+        // ── 3. Surface sparkles — 그림 표면에서 작은 별빛 반짝임 ──
+        Vector3 surfacePos = pos + transform.forward * 0.01f; // 그림 면 살짝 앞
+        ParticleEffects.CreateBurst(surfacePos, new ParticleEffects.BurstParams
+        {
+            name = "GrabSparkles",
+            count = 22,
+            duration = 0.4f,                            // 0.4초 동안 천천히 spawn
+            particleLifetime = 1.0f,
+            speedMin = 0.15f, speedMax = 0.5f,
+            sizeMin = 0.015f, sizeMax = 0.04f,         // 매우 작음 (별빛)
+            shapeRadius = Mathf.Max(transform.localScale.x, transform.localScale.y) * 0.5f,
+            gravity = -0.15f,
+            color = new Color(2.5f, 2.0f, 1.2f, 1f),    // HDR 노란 sparkle
             shape = ParticleSystemShapeType.Sphere,
             useTrail = false
         });
