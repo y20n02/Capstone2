@@ -15845,7 +15845,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SceneryBloomVolume
   enableBloom: 1
-  bloomIntensity: 1.2
+  bloomIntensity: 0.7
   bloomThreshold: 0.9
   bloomScatter: 0.7
   bloomTint: {r: 1, g: 0.92, b: 0.78, a: 1}
