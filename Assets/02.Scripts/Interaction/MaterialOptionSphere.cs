@@ -71,6 +71,7 @@ namespace Hanok.Interaction
         private bool _isSelected;
         private float _cooldownTimer;
         private bool _wasPinching;
+        private HandSmoother _handSmoother;
 
         // ─────────────────────────────────────────────────
         // Lifecycle
@@ -102,6 +103,7 @@ namespace Hanok.Interaction
             }
 
             if (leapProvider == null) leapProvider = FindAnyObjectByType<LeapProvider>();
+            _handSmoother = HandSmoother.GetOrCreate();
         }
 
         private void Update()
@@ -133,12 +135,15 @@ namespace Hanok.Interaction
             {
                 if (hand == null) continue;
 
-                Vector3 pinchPos = (hand.Thumb.TipPosition + hand.Index.TipPosition) * 0.5f;
+                SmoothedHand smoothed = _handSmoother != null ? _handSmoother.SmoothCached(hand) : RawPassthrough(hand);
+                if (!smoothed.IsValid) continue;
+
+                Vector3 pinchPos = (smoothed.ThumbTipPosition + smoothed.IndexTipPosition) * 0.5f;
                 float dist = Vector3.Distance(pinchPos, transform.position);
 
                 if (dist <= hoverRadius) anyHover = true;
 
-                bool pinching = hand.PinchStrength >= pinchStrengthThreshold;
+                bool pinching = smoothed.PinchStrength >= pinchStrengthThreshold;
                 if (pinching && dist <= pinchSelectRadius && !_wasPinching && _cooldownTimer <= 0f)
                 {
                     wantSelect = true;
@@ -149,6 +154,23 @@ namespace Hanok.Interaction
 
             SetHover(anyHover);
             if (wantSelect) Select();
+        }
+
+        private static SmoothedHand RawPassthrough(Hand hand)
+        {
+            SmoothedHand result = default;
+            if (hand == null) return result;
+            result.IsValid = true;
+            result.IsLeft = hand.IsLeft;
+            result.Confidence = hand.Confidence;
+            result.PalmPosition = hand.PalmPosition;
+            result.PalmNormal = hand.PalmNormal;
+            result.PalmVelocity = hand.PalmVelocity;
+            result.PinchStrength = hand.PinchStrength;
+            result.GrabStrength = hand.GrabStrength;
+            result.ThumbTipPosition = hand.Thumb.TipPosition;
+            result.IndexTipPosition = hand.Index.TipPosition;
+            return result;
         }
 
         // ─────────────────────────────────────────────────

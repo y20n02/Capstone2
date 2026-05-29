@@ -4,6 +4,8 @@ using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 using Hanok.Camera;
+using Hanok.Managers;
+using Hanok.Interaction;
 
 /// <summary>
 /// 기단 스케일링 페이즈 (단일 제스처 통합 버전).
@@ -28,6 +30,7 @@ public class FloorScaleController : MonoBehaviour
 
     [Header("── Leap ──")]
     public LeapProvider leapProvider;
+    [SerializeField] private HandSmoother handSmoother;
 
     [Header("── 카메라 ──")]
     public string cameraName = "VC_Foundation_Top";
@@ -67,8 +70,8 @@ public class FloorScaleController : MonoBehaviour
     public Vector3 wireWorldOffset = Vector3.zero;
     [Tooltip("와이어프레임 큐브 기준 사이즈 (보통 1,1,1 — 메시 바운드와 다르면 조정)")]
     public Vector3 wireBaseSize = Vector3.one;
-    [Tooltip("Extra padding so the target wireframe is slightly larger than the foundation.")]
-    public Vector3 wireGuidePadding = new Vector3(1.18f, 1.05f, 1.18f);
+    [Tooltip("Uniform padding so the guide stays the same aspect ratio as the foundation.")]
+    public float wireGuidePadding = 1.08f;
 
     [Header("── 근접 색상 피드백 ──")]
     [Tooltip("색을 입힐 기단 메시 Renderer (비우면 floorTarget 자식에서 자동 수집)")]
@@ -130,7 +133,16 @@ public class FloorScaleController : MonoBehaviour
     public float advanceDelay = 0.6f;
 
     [Header("── 이벤트 ──")]
+    [Tooltip("3타 확정 후 슬램 연출이 시작되기 전 대기 시간. 3번째 망치 효과음/이펙트가 끝까지 들리도록.")]
+    public float thirdHitHoldDelay = 0.45f;
+    [Tooltip("3타 확정되어 슬램 연출이 시작되는 순간 발화 (thirdHitHoldDelay 이후). 망치 모드 자동 해제 등에 사용.")]
+    public UnityEvent onSlamStart;
+    [Tooltip("슬램 연출이 다 끝난 직후 발화. 후속 처리(주초 낙하 직전)에 사용.")]
     public UnityEvent onLocked;
+
+    [Header("── 망치 토글 가드 ──")]
+    [Tooltip("연결되면 매 프레임 IsInLockRange 값을 hammerModeController.canToggle에 set. 와이어 빨간색이면 토글 거부.")]
+    public HammerModeController hammerModeController;
 
     [Header("── 디버그 ──")]
     public bool logTransitions = true;
@@ -151,6 +163,13 @@ public class FloorScaleController : MonoBehaviour
     private float _nextHammerTime;
     private readonly List<float> _hammerHits = new List<float>();
     private float _nextVelLogTime;
+
+    // 손 재인식 시 가짜 타격 방지 — 손이 사라졌다가 다시 잡힐 때 PalmVelocity가 비정상적으로 큼.
+    // 마지막으로 손이 보였던 시간을 기록해서 일정 시간(handReacquireGracePeriod) 내엔 타격 무시.
+    private float _lastSeenTimeL;
+    private float _lastSeenTimeR;
+    private const float handLostThreshold = 0.15f;   // 이 시간 이상 손이 없었으면 "잃었다"고 판단
+    private const float handReacquireGrace = 0.25f;  // 재인식 후 이만큼은 타격 무시
 
     private LineRenderer _wireRenderer;
     private GameObject _wireGO;
@@ -177,6 +196,7 @@ public class FloorScaleController : MonoBehaviour
     private void Awake()
     {
         if (leapProvider == null) leapProvider = FindAnyObjectByType<LeapProvider>();
+        if (handSmoother == null) handSmoother = HandSmoother.GetOrCreate();
     }
 
     private void OnEnable()
@@ -217,6 +237,10 @@ public class FloorScaleController : MonoBehaviour
 
     private void Update()
     {
+        // 와이어 색에 따라 망치 토글 가드 갱신 — 빨간색(범위 밖)이면 toggle 금지.
+        if (hammerModeController != null)
+            hammerModeController.SetCanToggle(IsInLockRange());
+
         if (_locked || leapProvider == null || floorTarget == null) return;
 
         Frame frame = leapProvider.CurrentFrame;
@@ -245,11 +269,19 @@ public class FloorScaleController : MonoBehaviour
             return;
         }
 
-        bool both = left.PinchStrength >= pinchThreshold
-                    && right.PinchStrength >= pinchThreshold;
+        SmoothedHand smoothLeft = SmoothHand(left);
+        SmoothedHand smoothRight = SmoothHand(right);
+        if (!smoothLeft.IsValid || !smoothRight.IsValid)
+        {
+            _twoHandPinching = false;
+            return;
+        }
 
-        Vector3 lP = LocalPoint(left.PalmPosition);
-        Vector3 rP = LocalPoint(right.PalmPosition);
+        bool both = smoothLeft.PinchStrength >= pinchThreshold
+                    && smoothRight.PinchStrength >= pinchThreshold;
+
+        Vector3 lP = LocalPoint(smoothLeft.PalmPosition);
+        Vector3 rP = LocalPoint(smoothRight.PalmPosition);
         float dist = Vector3.Distance(lP, rP);
         if (dist < minHandDist) dist = minHandDist;
 
@@ -318,9 +350,6 @@ public class FloorScaleController : MonoBehaviour
 
         Vector3 cur = floorTarget.localScale;
         Vector3 visualCenter = bounds.center;
-        if (referenceAnchor != null)
-            visualCenter = new Vector3(referenceAnchor.position.x, bounds.center.y, referenceAnchor.position.z);
-
         Vector3 worldOffset = visualCenter - floorTarget.position; // 현 스케일 적용된 offset
         _meshLocalCenter = new Vector3(
             worldOffset.x / Mathf.Max(cur.x, 0.0001f),
@@ -403,30 +432,46 @@ public class FloorScaleController : MonoBehaviour
     {
         if (_locked) return;
 
-        bool hitL = left  != null && DetectHammerStrike(left,  ref _wasHammerDownL);
-        bool hitR = right != null && DetectHammerStrike(right, ref _wasHammerDownR);
+        // 손 재인식 grace period 체크 — 손이 사라졌다가 다시 잡힌 직후엔 강제 false 반환.
+        bool leftFreshlyAcquired  = left  != null && (Time.time - _lastSeenTimeL) > handLostThreshold;
+        bool rightFreshlyAcquired = right != null && (Time.time - _lastSeenTimeR) > handLostThreshold;
+
+        bool hitL = left  != null && !leftFreshlyAcquired  && DetectHammerStrike(left,  ref _wasHammerDownL);
+        bool hitR = right != null && !rightFreshlyAcquired && DetectHammerStrike(right, ref _wasHammerDownR);
+
+        // 재인식 시 wasDown 상태 강제 리셋 — 이전 상태가 오염시키지 못하게.
+        if (leftFreshlyAcquired)  _wasHammerDownL = false;
+        if (rightFreshlyAcquired) _wasHammerDownR = false;
+
+        // 손 보일 때마다 최신 시간 기록.
+        if (left  != null) _lastSeenTimeL = Time.time;
+        if (right != null) _lastSeenTimeR = Time.time;
 
         if (left  == null) _wasHammerDownL = false;
         if (right == null) _wasHammerDownR = false;
 
-        bool inRange = IsInLockRange();
-        if (hitL && inRange) RegisterHit();
-        if (hitR && inRange) RegisterHit();
-        if (!inRange) _hammerHits.Clear();
+        if (hitL) RegisterHit(left);
+        if (hitR) RegisterHit(right);
     }
 
     private bool DetectHammerStrike(Hand hand, ref bool wasDown)
     {
-        bool fastDown  = hand.PalmVelocity.y < -hammerVelocity;
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) return false;
+
+        bool fastDown  = smooth.PalmVelocity.y < -hammerVelocity;
         bool triggered = fastDown && !wasDown && Time.time >= _nextHammerTime;
         wasDown = fastDown;   // 쿨타임과 무관하게 항상 실제 상태 추적
         return triggered;
     }
 
-    private void RegisterHit()
+    private void RegisterHit(Hand hand)
     {
         _nextHammerTime = Time.time + hammerCooldown;
         _hammerHits.Add(Time.time);
+        if (EffectManager.Instance != null)
+            EffectManager.Instance.PlayHammerEffect(GetHammerEffectPosition(hand));
+
         // 시간 창 밖의 오래된 타격 제거
         _hammerHits.RemoveAll(t => Time.time - t > hammerTimeWindow);
         if (logTransitions)
@@ -439,21 +484,51 @@ public class FloorScaleController : MonoBehaviour
         }
     }
 
+    private Vector3 GetHammerEffectPosition(Hand hand)
+    {
+        if (hand == null)
+            return floorTarget != null ? floorTarget.position : transform.position;
+
+        SmoothedHand smooth = SmoothHand(hand);
+        Vector3 position = smooth.IsValid ? smooth.PalmPosition : hand.PalmPosition;
+        position.y = GetFloorTopY() + 0.04f;
+        return position;
+    }
+
+    private SmoothedHand SmoothHand(Hand hand)
+    {
+        return handSmoother != null ? handSmoother.SmoothCached(hand) : RawPassthrough(hand);
+    }
+
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid = true;
+        result.IsLeft = hand.IsLeft;
+        result.Confidence = hand.Confidence;
+        result.PalmPosition = hand.PalmPosition;
+        result.PalmNormal = hand.PalmNormal;
+        result.PalmVelocity = hand.PalmVelocity;
+        result.PinchStrength = hand.PinchStrength;
+        result.GrabStrength = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
+    }
+
     private IEnumerator LockSequence()
     {
         if (logTransitions) Debug.Log("[FloorScaleController] ★ 망치 3타 확정 — Slam 연출 시작");
 
-        // 1) 정확히 목표 스케일로 0.2초 스냅
-        Vector3 from = floorTarget.localScale;
-        float t = 0f;
-        while (t < 0.2f)
-        {
-            t += Time.deltaTime;
-            floorTarget.localScale = Vector3.Lerp(from, targetScale, EaseOutCubic(Mathf.Clamp01(t / 0.2f)));
-            ApplyPivotCompensation();
-            yield return null;
-        }
-        floorTarget.localScale = targetScale;
+        // 3번째 망치 효과음/이펙트가 끝까지 재생되도록 잠시 대기.
+        if (thirdHitHoldDelay > 0f)
+            yield return new WaitForSeconds(thirdHitHoldDelay);
+
+        // 연출 시작 시점에 발화 — 망치 모드 자동 OFF 등 후처리 훅.
+        if (onSlamStart != null) onSlamStart.Invoke();
+
+        // 1) 사용자가 양손으로 조절해 둔 현재 크기를 그대로 확정한다.
         ApplyPivotCompensation();
 
         // 2) Slam (살짝 꺼졌다 복귀)
@@ -655,9 +730,9 @@ public class FloorScaleController : MonoBehaviour
         // (LineRenderer의 -0.5~+0.5 큐브가 transform.scale에 곱해져 실제 사이즈가 됨)
         float k = targetScale.x; // 균일 스케일이라 한 축만 사용해도 OK
         _wireGO.transform.localScale = new Vector3(
-            _baseMeshSize.x * k * wireBaseSize.x * wireGuidePadding.x,
-            _baseMeshSize.y * k * wireBaseSize.y * wireGuidePadding.y,
-            _baseMeshSize.z * k * wireBaseSize.z * wireGuidePadding.z);
+            _baseMeshSize.x * k * wireBaseSize.x * wireGuidePadding,
+            _baseMeshSize.y * k * wireBaseSize.y,
+            _baseMeshSize.z * k * wireBaseSize.z * wireGuidePadding);
 
         _wireRenderer = _wireGO.AddComponent<LineRenderer>();
         _wireRenderer.useWorldSpace = false;
@@ -705,8 +780,6 @@ public class FloorScaleController : MonoBehaviour
     private Vector3 GetWireframeCenter()
     {
         Vector3 base_ = _meshOriginCached ? _meshVisualOrigin : (floorTarget != null ? floorTarget.position : Vector3.zero);
-        if (referenceAnchor != null)
-            base_ = new Vector3(referenceAnchor.position.x, base_.y, referenceAnchor.position.z);
         return base_ + wireWorldOffset;
     }
 

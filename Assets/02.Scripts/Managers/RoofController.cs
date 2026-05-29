@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Events;
 using Leap;
+using Hanok.Interaction;
 
 /// <summary>
 /// Phase 6: 지붕 생성 및 고정 (A안 — 소환/고스트/스냅)
@@ -24,6 +25,7 @@ public class RoofController : MonoBehaviour
 
     [Header("Leap")]
     [SerializeField] private LeapProvider leapProvider;
+    [SerializeField] private HandSmoother handSmoother;
 
     [Header("조작 대상")]
     public Transform roofObject;
@@ -85,6 +87,7 @@ public class RoofController : MonoBehaviour
     private void Awake()
     {
         if (leapProvider == null) leapProvider = FindAnyObjectByType<LeapProvider>();
+        if (handSmoother == null) handSmoother = HandSmoother.GetOrCreate();
         if (leapProvider == null) Debug.LogError("[RoofController] LeapProvider가 씬에 없습니다.");
     }
 
@@ -156,8 +159,11 @@ public class RoofController : MonoBehaviour
 
     private void HandleOneHand(Hand hand)
     {
-        Vector3 pinchPos = GetPinchPosition(hand);
-        float pinch = hand.PinchStrength;
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) { SetMode(Mode.Idle); return; }
+
+        Vector3 pinchPos = GetPinchPosition(smooth);
+        float pinch = smooth.PinchStrength;
 
         if (_mode == Mode.Drag)
         {
@@ -189,13 +195,22 @@ public class RoofController : MonoBehaviour
         return (thumbTip + indexTip) * 0.5f;
     }
 
+    private static Vector3 GetPinchPosition(SmoothedHand hand)
+    {
+        return (hand.ThumbTipPosition + hand.IndexTipPosition) * 0.5f;
+    }
+
     private void HandleTwoHands(Hand left, Hand right)
     {
-        bool leftFist = left.GrabStrength >= fistThreshold;
-        bool rightFist = right.GrabStrength >= fistThreshold;
+        SmoothedHand smoothLeft = SmoothHand(left);
+        SmoothedHand smoothRight = SmoothHand(right);
+        if (!smoothLeft.IsValid || !smoothRight.IsValid) return;
 
-        Vector3 lp = left.PalmPosition;
-        Vector3 rp = right.PalmPosition;
+        bool leftFist = smoothLeft.GrabStrength >= fistThreshold;
+        bool rightFist = smoothRight.GrabStrength >= fistThreshold;
+
+        Vector3 lp = smoothLeft.PalmPosition;
+        Vector3 rp = smoothRight.PalmPosition;
         float horizDist = Vector3.Distance(new Vector3(lp.x, 0, lp.z), new Vector3(rp.x, 0, rp.z));
 
         if (leftFist && rightFist)
@@ -218,12 +233,37 @@ public class RoofController : MonoBehaviour
         if (hand == null) return false;
         if (Time.time < _nextHammerAllowedTime) return false;
 
-        bool palmDown = hand.PalmNormal.y < hammerPalmDownThreshold;
-        bool movingDown = hand.PalmVelocity.y < -hammerDownVelocity;
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) return false;
+
+        bool palmDown = smooth.PalmNormal.y < hammerPalmDownThreshold;
+        bool movingDown = smooth.PalmVelocity.y < -hammerDownVelocity;
         bool isHammering = palmDown && movingDown;
         bool triggered = isHammering && !_wasMovingDown;
         _wasMovingDown = isHammering;
         return triggered;
+    }
+
+    private SmoothedHand SmoothHand(Hand hand)
+    {
+        return handSmoother != null ? handSmoother.SmoothCached(hand) : RawPassthrough(hand);
+    }
+
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid = true;
+        result.IsLeft = hand.IsLeft;
+        result.Confidence = hand.Confidence;
+        result.PalmPosition = hand.PalmPosition;
+        result.PalmNormal = hand.PalmNormal;
+        result.PalmVelocity = hand.PalmVelocity;
+        result.PinchStrength = hand.PinchStrength;
+        result.GrabStrength = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
     }
 
     private void TryFix()

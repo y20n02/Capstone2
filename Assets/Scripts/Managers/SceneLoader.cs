@@ -16,6 +16,16 @@ public class SceneLoader : MonoBehaviour
         SceneManager.LoadScene(sceneName);
     }
 
+    /// <summary>UnityEvent(onEnter)에서 호출 가능한 인스턴스 진입점.</summary>
+    public void LoadByName(string sceneName)
+    {
+        if (string.IsNullOrEmpty(sceneName)) return;
+        SceneManager.LoadScene(sceneName);
+    }
+
+    /// <summary>차경(custom) 씬 로드 — BorrowedScenery 페이즈 진입 시 호출.</summary>
+    public void LoadCustom() => SceneManager.LoadScene("custom");
+
     public static void LoadIntro()      => LoadScene(IntroScene);
     public static void LoadLab()        => LoadScene(LabScene);
     public static void LoadAccumulate() => LoadScene(AccumulateScene);

@@ -88,6 +88,16 @@ public class AutoAssemblySequencer : MonoBehaviour
     public AudioClip[] partLandSounds;
     [Range(0f, 1f)] public float soundVolume = 0.7f;
 
+    [Header("Pre-start Visibility")]
+    [Tooltip("Hide all registered parts until this sequence starts.")]
+    public bool hidePartsUntilStart = false;
+
+    [Header("Dynamic Final Alignment")]
+    [Tooltip("Shift all final positions by the current support-top Y delta. Use for roof after pillars were scaled.")]
+    public bool alignFinalYToSupportDelta = false;
+    public Transform supportRoot;
+    public float referenceSupportTopY = 0f;
+
     [Header("Phase Trigger")]
     [Tooltip("Start automatically when ScenarioManager enters autoStartOnPhase.")]
     public bool useAutoStart = false;
@@ -106,25 +116,53 @@ public class AutoAssemblySequencer : MonoBehaviour
     public bool IsRunning { get; private set; }
 
     private Coroutine runningRoutine;
+    private Coroutine pendingAutoStartRoutine;
     private Vector3[]    finalPositions;
     private Vector3[]    baseScales;
     private Quaternion[] finalRotations;
     private Vector3      cachedAssemblyCenter;
-
+    private bool         hasStarted;
+    private bool         pendingAutoStart;
     private void OnEnable()
     {
+        hasStarted = false;
+        pendingAutoStart = false;
+        if (hidePartsUntilStart) SetPartsActive(false);
         if (useAutoStart) ScenarioManager.OnPhaseChanged += OnPhaseChanged;
     }
 
     private void OnDisable()
     {
         if (useAutoStart) ScenarioManager.OnPhaseChanged -= OnPhaseChanged;
+        if (pendingAutoStartRoutine != null) StopCoroutine(pendingAutoStartRoutine);
+        pendingAutoStartRoutine = null;
+        pendingAutoStart = false;
         StopSequence();
     }
 
     private void OnPhaseChanged(ScenarioManager.ScenarioPhase phase)
     {
-        if (phase == autoStartOnPhase) StartSequence();
+        if (phase != autoStartOnPhase) return;
+
+        pendingAutoStart = true;
+        if (hidePartsUntilStart) SetPartsActive(false);
+        if (pendingAutoStartRoutine != null) StopCoroutine(pendingAutoStartRoutine);
+        pendingAutoStartRoutine = StartCoroutine(StartAfterVisibilitySettles());
+    }
+
+    private void LateUpdate()
+    {
+        if (hidePartsUntilStart && !hasStarted)
+            SetPartsActive(false);
+    }
+
+    private IEnumerator StartAfterVisibilitySettles()
+    {
+        yield return null;
+        if (hidePartsUntilStart) SetPartsActive(false);
+        pendingAutoStart = false;
+        pendingAutoStartRoutine = null;
+        StartSequence();
     }
 
     [ContextMenu("Start Sequence")]
@@ -143,6 +181,8 @@ public class AutoAssemblySequencer : MonoBehaviour
             return;
         }
 
+        hasStarted = true;
+        pendingAutoStart = false;
         runningRoutine = StartCoroutine(RunSequence());
     }
 
@@ -194,6 +234,8 @@ public class AutoAssemblySequencer : MonoBehaviour
             sumPos += finalPositions[i];
             validCount++;
         }
+
+        ApplySupportTopDelta();
 
         // FromOutside 모드용 중심점: 명시 안 됐으면 부재 평균
         cachedAssemblyCenter = outsideCenter != null
@@ -347,6 +389,51 @@ public class AutoAssemblySequencer : MonoBehaviour
         onComplete?.Invoke();
         if (advancePhaseOnComplete && ScenarioManager.Instance != null)
             ScenarioManager.Instance.AdvancePhase();
+    }
+
+    private void SetPartsActive(bool active)
+    {
+        if (parts == null) return;
+
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            if (part == null || part.target == null) continue;
+            part.target.gameObject.SetActive(active);
+        }
+    }
+
+    private void ApplySupportTopDelta()
+    {
+        if (!alignFinalYToSupportDelta || supportRoot == null || referenceSupportTopY == 0f)
+            return;
+
+        if (!TryGetTopY(supportRoot, out float currentTopY))
+            return;
+
+        float deltaY = currentTopY - referenceSupportTopY;
+        if (Mathf.Abs(deltaY) < 0.001f)
+            return;
+
+        for (int i = 0; i < finalPositions.Length; i++)
+            finalPositions[i] += Vector3.up * deltaY;
+
+        if (logTransitions)
+            Debug.Log($"[{name}] shifted final Y by pillar delta {deltaY:F3}");
+    }
+
+    private static bool TryGetTopY(Transform root, out float topY)
+    {
+        topY = float.NegativeInfinity;
+        bool found = false;
+
+        foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
+        {
+            topY = found ? Mathf.Max(topY, renderer.bounds.max.y) : renderer.bounds.max.y;
+            found = true;
+        }
+
+        return found;
     }
 
     private static float EaseOutCubic(float t) => 1f - Mathf.Pow(1f - t, 3f);

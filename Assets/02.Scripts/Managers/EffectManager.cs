@@ -34,6 +34,9 @@ namespace Hanok.Managers
         [Tooltip("ParticleSystem이 루트가 아닌 VFX 프리팹을 넣을 때 사용합니다. 예: HitEffect_B")]
         [SerializeField] private GameObject hammerEffectPrefab;
 
+        [Tooltip("망치 이펙트가 작게 보일 때 프리팹 인스턴스의 월드 스케일을 키웁니다.")]
+        [SerializeField] private float hammerEffectScaleMultiplier = 2.5f;
+
         [Tooltip("留앹튂吏??깃났 ???ъ깮???寃⑹쓬 AudioSource.")]
         [SerializeField] private AudioSource hammerAudioSource;
 
@@ -130,6 +133,7 @@ namespace Hanok.Managers
             if (hammerEffectPrefab != null)
             {
                 GameObject effect = Instantiate(hammerEffectPrefab, position, Quaternion.identity);
+                effect.transform.localScale *= hammerEffectScaleMultiplier;
                 Destroy(effect, 3f);
                 return;
             }
@@ -137,17 +141,25 @@ namespace Hanok.Managers
             if (hammerDustPrefab == null) return;
 
             ParticleSystem dust = Instantiate(hammerDustPrefab, position, Quaternion.identity);
+            dust.transform.localScale *= hammerEffectScaleMultiplier;
             dust.Play();
             Destroy(dust.gameObject, dust.main.duration + dust.main.startLifetime.constantMax);
         }
 
         private void PlayRandomHammerSound()
         {
-            if (hammerAudioSource == null || hammerSoundClips == null || hammerSoundClips.Length == 0)
+            if (hammerAudioSource == null)
                 return;
 
-            int index = Random.Range(0, hammerSoundClips.Length);
-            hammerAudioSource.PlayOneShot(hammerSoundClips[index], hammerSoundVolume);
+            if (hammerSoundClips != null && hammerSoundClips.Length > 0)
+            {
+                int index = Random.Range(0, hammerSoundClips.Length);
+                hammerAudioSource.PlayOneShot(hammerSoundClips[index], hammerSoundVolume);
+                return;
+            }
+
+            if (hammerAudioSource.clip != null)
+                hammerAudioSource.PlayOneShot(hammerAudioSource.clip, hammerSoundVolume);
         }
 
         // ??????????????????????????????????????????????

@@ -370,6 +370,8 @@ public class PhaseTransitionFX : MonoBehaviour
             completion: "결구 완성",        intro: "대들보를 올립니다");
         AddDefault(ScenarioManager.ScenarioPhase.Roof,
             completion: "대들보 안착",      intro: "지붕을 짓습니다");
+        AddDefault(ScenarioManager.ScenarioPhase.Rafter,
+            completion: "서까래 적층 완료", intro: "한옥을 완성합니다");
         AddDefault(ScenarioManager.ScenarioPhase.LayerBuild,
             completion: "한옥 완성",        intro: "차경 — 자연을 빌리다");
         AddDefault(ScenarioManager.ScenarioPhase.BorrowedScenery,

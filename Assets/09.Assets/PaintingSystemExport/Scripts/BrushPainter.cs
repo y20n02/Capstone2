@@ -1,0 +1,71 @@
+using UnityEngine;
+
+public class BrushPainter : MonoBehaviour{
+    public Camera cam;
+    public LayerMask paintMask = ~0;
+    public Color paintColor = Color.red;
+    public Texture2D brushTexture;
+
+    [Range(.005f, .5f)]
+    public float brushSize = .05f;
+    [Range(.01f, 1f)]
+    public float strength = .6f;
+    [Range(.001f, .1f)]
+    public float spacing = .01f;
+
+    Paintable currentPaintable;
+    Vector2 previousUV;
+    bool hasPreviousUV;
+
+    void Reset(){
+        cam = Camera.main;
+    }
+
+    void Update(){
+        if (!Input.GetMouseButton(0)){
+            hasPreviousUV = false;
+            currentPaintable = null;
+            return;
+        }
+
+        Camera targetCamera = cam != null ? cam : Camera.main;
+        if (targetCamera == null)
+            return;
+
+        Ray ray = targetCamera.ScreenPointToRay(Input.mousePosition);
+        if (!Physics.Raycast(ray, out RaycastHit hit, 500f, paintMask)){
+            hasPreviousUV = false;
+            currentPaintable = null;
+            return;
+        }
+
+        Paintable paintable = hit.collider.GetComponent<Paintable>();
+        if (paintable == null)
+            paintable = hit.collider.GetComponentInParent<Paintable>();
+
+        if (paintable == null){
+            hasPreviousUV = false;
+            currentPaintable = null;
+            return;
+        }
+
+        Vector2 currentUV = hit.textureCoord;
+        if (!hasPreviousUV || currentPaintable != paintable){
+            PaintManager.instance.paintUV(paintable, currentUV, brushSize, strength, paintColor, brushTexture);
+            previousUV = currentUV;
+            currentPaintable = paintable;
+            hasPreviousUV = true;
+            return;
+        }
+
+        float distance = Vector2.Distance(previousUV, currentUV);
+        int steps = Mathf.Max(1, Mathf.CeilToInt(distance / Mathf.Max(spacing, brushSize * .2f)));
+        for (int i = 1; i <= steps; i++){
+            Vector2 uv = Vector2.Lerp(previousUV, currentUV, i / (float)steps);
+            PaintManager.instance.paintUV(paintable, uv, brushSize, strength, paintColor, brushTexture);
+        }
+
+        previousUV = currentUV;
+        currentPaintable = paintable;
+    }
+}

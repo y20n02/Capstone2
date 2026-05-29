@@ -33,19 +33,20 @@ public class CameraAutoWireEditor : Editor
     // ─────────────────────────────────────────────────────────────
     private static readonly (ScenarioManager.ScenarioPhase phase, string vcName)[] PhaseMap =
     {
-        (ScenarioManager.ScenarioPhase.Intro,            "VC_Intro"),
         (ScenarioManager.ScenarioPhase.Prologue,         "VC_Intro"),
-        (ScenarioManager.ScenarioPhase.MaterialSelect,   "VC_Material"),
+        (ScenarioManager.ScenarioPhase.Intro,            "VC_Intro"),
         (ScenarioManager.ScenarioPhase.Adaptation,       "VC_Material"),
+        (ScenarioManager.ScenarioPhase.MaterialSelect,   "VC_Material"),
         (ScenarioManager.ScenarioPhase.Floor,            "VC_Foundation_Top"),
         (ScenarioManager.ScenarioPhase.Pillar,           "VC_Pillar_Low"),
         (ScenarioManager.ScenarioPhase.Bracket,          "VC_Assembly_Side"),
         (ScenarioManager.ScenarioPhase.Roof,             "VC_Eave_Work"),
+        (ScenarioManager.ScenarioPhase.Rafter,           "VC_Rafter"),
+        (ScenarioManager.ScenarioPhase.Wall,             "VC_WallPlaster"),
         (ScenarioManager.ScenarioPhase.LayerBuild,       "VC_Complete_Wide"),
         (ScenarioManager.ScenarioPhase.BorrowedScenery,  "VC_ChaGyeong_Path"),
-        (ScenarioManager.ScenarioPhase.SeasonTime,       "VC_Assembly_Side"),
-        (ScenarioManager.ScenarioPhase.WindView,         "VC_Wind_Dolly"),
         (ScenarioManager.ScenarioPhase.Review,           "VC_Final_Orbit"),
+        // 미구현 단계는 카메라 미할당 (Daedulbo/Soro/Nabijang/Marudori/TileSelect/TilePlace/MaruTile/Changhoji/Nangan/Ending)
     };
 
     private static void WirePhaseCameras(CameraManager manager)

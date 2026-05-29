@@ -9,11 +9,11 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// 한옥 체험 시나리오 전체 흐름을 관리한다.
-/// 11개 Phase를 순차 진행하며, 각 Phase 진입/종료 시 오브젝트 활성화 및 이벤트를 실행한다.
+/// 14개 Phase를 순차 진행하며, 각 Phase 진입/종료 시 오브젝트 활성화 및 이벤트를 실행한다.
 ///
 /// 사용법:
 ///   1. 씬에 빈 오브젝트 생성 → 이 스크립트 붙이기
-///   2. Inspector의 phases 배열에 11개 Phase 설정
+///   2. Inspector의 phases 배열에 14개 Phase 설정
 ///      - activateOnEnter: 해당 단계에서 켤 오브젝트들
 ///      - deactivateOnEnter: 해당 단계에서 끌 오브젝트들
 ///      - onEnter / onExit: 애니메이션 트리거, UI 전환 등 호출
@@ -30,21 +30,49 @@ public class ScenarioManager : MonoBehaviour
     /// <summary>Phase가 바뀔 때 발생. CameraManager 등이 구독한다.</summary>
     public static event Action<ScenarioPhase> OnPhaseChanged;
 
+    /// <summary>
+    /// 23단계 시나리오 매핑. 주석의 번호(①~㉓)는 project_overview.md 단계 번호.
+    /// enum 정수값은 직렬화 호환성 때문에 옛값 유지. 새 단계는 15부터 추가.
+    /// </summary>
     public enum ScenarioPhase
     {
-        Intro = 0,              // 1.  손 인식 → 스캔
-        Prologue = 1,           // 1.5 프로젝트 소개 UI
-        MaterialSelect = 2,     // 2.  부자재 및 문양 선택
-        Adaptation = 3,         // 3.  조작 적응
-        Floor = 4,              // 4.  기단 생성 및 고정
-        Pillar = 5,             // 5.  기둥 배치 및 고정
-        Bracket = 6,            // 6.  보아지 끼우기 → 대들보 생성
-        Roof = 7,               // 7.  지붕 생성 및 고정
-        LayerBuild = 8,         // 8.  레이어 빌드 애니메이션 (자동)
-        BorrowedScenery = 9,    // 9.  차경 연출 및 공간 진입
-        SeasonTime = 10,        // 10. 사계절/낮밤 선택
-        WindView = 11,          // 11. 바람 시점 체험
-        Review = 12             // 12. 체험 종료 및 회고
+        // === 도입부 ===
+        Prologue = 1,           // ① 오프닝 시네마틱
+        Intro = 0,              // ② 손 인식·로딩
+
+        // === 기초 / 재료 ===
+        Adaptation = 3,         // ③ 기단 배치
+        MaterialSelect = 2,     // ④ 목재 선택
+
+        // === 골조 ===
+        Floor = 4,              // ⑤ 기둥 배치 (옛 이름 유지)
+        Pillar = 5,             // ⑥ 보아지 결구 (옛 이름 유지)
+        Bracket = 6,            // ⑦ 창방 체결 (옛 이름 유지)
+        Roof = 7,               // ⑧ 주두 결합 (옛 이름 유지)
+        Daedulbo = 15,          // ⑨ 대들보 거치 — 미구현
+        Soro = 16,              // ⑩ 소로·장여·도리 자동 적층
+        UpperFrame = 25,        // ⑨/⑩ 사이 보조 — 동자주·종보·중도리 자동 적층
+        Cheoma = 26,            // ⑬ 보조 — 추녀+처마 자동 적층 (서까래 직후)
+        SumaksaeSelect = 27,    // ⑭ 수막새 문양 선택 (기와 단계 직전)
+        Nabijang = 17,          // ⑪ 나비장 결구 — 미구현 (아트팀 연출 대기)
+        Marudori = 18,          // ⑫ 마루도리·상량식 — 마루대공 적층 → 마루도리 미니게임
+        Rafter = 13,            // ⑬ 서까래 적층
+
+        // === 지붕 / 외장 ===
+        TileSelect = 19,        // ⑭ 기와 색상·수막새 선택 — 미구현
+        TilePlace = 20,         // ⑮ 기와 배열 — 미구현
+        MaruTile = 21,          // ⑯ 마루기와 마감 — 미구현
+        Wall = 14,              // ⑰ 벽 미장 (미완성)
+        Changhoji = 22,         // ⑱ 창호지 시공 — 미구현
+        Nangan = 23,            // ⑲ 난간 디자인 — 미구현
+
+        // === 완성 / 체험 / 마무리 ===
+        LayerBuild = 8,         // ⑳ 한옥 완성·360도 로테이션
+        BorrowedScenery = 9,    // ㉑ 차경 연출
+        Ending = 24,            // ㉒ 엔딩 영상 — 미구현
+        Review = 12             // ㉓ 방명록 (옛 이름 유지)
+
+        // 제거됨: SeasonTime, WindView (시나리오에서 빠짐)
     }
 
     [System.Serializable]
@@ -78,7 +106,7 @@ public class ScenarioManager : MonoBehaviour
     [Header("씬 시작 시 진입할 단계")]
     public ScenarioPhase startPhase = ScenarioPhase.Intro;
 
-    [Header("단계별 설정 (배열 순서 = Phase 순서, 11개)")]
+    [Header("단계별 설정 (배열 순서 = Phase 순서, 14개)")]
     public PhaseConfig[] phases;
 
     [Header("디버그")]
@@ -117,31 +145,31 @@ public class ScenarioManager : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        // 1~9 → Phase 0~8, 0 → Phase 9, - → Phase 10, = → Phase 11, \ → Phase 12
-        if (kb.digit1Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)0);
-        if (kb.digit2Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)1);
-        if (kb.digit3Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)2);
-        if (kb.digit4Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)3);
-        if (kb.digit5Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)4);
-        if (kb.digit6Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)5);
-        if (kb.digit7Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)6);
-        if (kb.digit8Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)7);
-        if (kb.digit9Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)8);
-        if (kb.digit0Key.wasPressedThisFrame) GoToPhase((ScenarioPhase)9);
-        if (kb.minusKey.wasPressedThisFrame)  GoToPhase((ScenarioPhase)10);
-        if (kb.equalsKey.wasPressedThisFrame) GoToPhase((ScenarioPhase)11);
-        if (kb.backslashKey.wasPressedThisFrame) GoToPhase((ScenarioPhase)12);
+        // 1~9 -> phase array index 0~8, 0 -> 9, - -> 10, = -> 11, \ -> 12
+        if (kb.digit1Key.wasPressedThisFrame) GoToPhaseIndex(0);
+        if (kb.digit2Key.wasPressedThisFrame) GoToPhaseIndex(1);
+        if (kb.digit3Key.wasPressedThisFrame) GoToPhaseIndex(2);
+        if (kb.digit4Key.wasPressedThisFrame) GoToPhaseIndex(3);
+        if (kb.digit5Key.wasPressedThisFrame) GoToPhaseIndex(4);
+        if (kb.digit6Key.wasPressedThisFrame) GoToPhaseIndex(5);
+        if (kb.digit7Key.wasPressedThisFrame) GoToPhaseIndex(6);
+        if (kb.digit8Key.wasPressedThisFrame) GoToPhaseIndex(7);
+        if (kb.digit9Key.wasPressedThisFrame) GoToPhaseIndex(8);
+        if (kb.digit0Key.wasPressedThisFrame) GoToPhaseIndex(9);
+        if (kb.minusKey.wasPressedThisFrame)  GoToPhaseIndex(10);
+        if (kb.equalsKey.wasPressedThisFrame) GoToPhaseIndex(11);
+        if (kb.backslashKey.wasPressedThisFrame) GoToPhaseIndex(12);
         if (kb.spaceKey.wasPressedThisFrame)  AdvancePhase();
 #else
-        // 1~9 → Phase 0~8, 0 → Phase 9, - → Phase 10, = → Phase 11, \ → Phase 12
+        // 1~9 -> phase array index 0~8, 0 -> 9, - -> 10, = -> 11, \ -> 12
         for (int i = 0; i < 9; i++)
         {
-            if (Input.GetKeyDown(KeyCode.Alpha1 + i)) GoToPhase((ScenarioPhase)i);
+            if (Input.GetKeyDown(KeyCode.Alpha1 + i)) GoToPhaseIndex(i);
         }
-        if (Input.GetKeyDown(KeyCode.Alpha0))    GoToPhase((ScenarioPhase)9);
-        if (Input.GetKeyDown(KeyCode.Minus))     GoToPhase((ScenarioPhase)10);
-        if (Input.GetKeyDown(KeyCode.Equals))    GoToPhase((ScenarioPhase)11);
-        if (Input.GetKeyDown(KeyCode.Backslash)) GoToPhase((ScenarioPhase)12);
+        if (Input.GetKeyDown(KeyCode.Alpha0))    GoToPhaseIndex(9);
+        if (Input.GetKeyDown(KeyCode.Minus))     GoToPhaseIndex(10);
+        if (Input.GetKeyDown(KeyCode.Equals))    GoToPhaseIndex(11);
+        if (Input.GetKeyDown(KeyCode.Backslash)) GoToPhaseIndex(12);
         if (Input.GetKeyDown(KeyCode.Space))     AdvancePhase();
 #endif
     }
@@ -155,7 +183,18 @@ public class ScenarioManager : MonoBehaviour
             if (logTransitions) Debug.Log("[ScenarioManager] 마지막 단계입니다.");
             return;
         }
-        GoToPhase((ScenarioPhase)next);
+        GoToPhase(phases[next].phase);
+    }
+
+    private void GoToPhaseIndex(int index)
+    {
+        if (phases == null || index < 0 || index >= phases.Length)
+        {
+            Debug.LogWarning($"[ScenarioManager] phase index {index} 설정이 없습니다.");
+            return;
+        }
+
+        GoToPhase(phases[index].phase);
     }
 
     /// <summary>특정 Phase로 직접 전환.</summary>
@@ -218,7 +257,7 @@ public class ScenarioManager : MonoBehaviour
 #if UNITY_EDITOR
     /// <summary>
     /// 기존 phases 배열에서 index 6(Bracket) 자리를 삽입하고
-    /// 이후 항목의 phase enum 값만 +1 씩 밀어준다.
+    /// 이후 항목의 기존 데이터를 보존한다.
     /// 기존 오브젝트 연결·이벤트는 보존된다.
     /// </summary>
     [ContextMenu("Fix Phase Notes (노트 텍스트만 정리)")]
@@ -233,6 +272,7 @@ public class ScenarioManager : MonoBehaviour
             "5.  기둥 배치 및 고정 - 망치질",
             "6.  보아지 끼우기 → 대들보 생성 - Pinch Snap",
             "7.  지붕 생성 및 고정 - 망치질",
+            "7.5 서까래 적층 - Swipe",
             "8.  레이어 빌드 애니메이션 (자동)",
             "9.  차경 연출 및 공간 진입 - Push",
             "10. 사계절/낮밤 선택",
@@ -278,11 +318,10 @@ public class ScenarioManager : MonoBehaviour
             onExit = new UnityEvent()
         };
 
-        // index 7 이후: 기존 데이터 복사 + phase enum 값만 +1
+        // index 7 이후: 기존 데이터 보존
         for (int i = insertAt; i < phases.Length; i++)
         {
             newPhases[i + 1] = phases[i];
-            newPhases[i + 1].phase = (ScenarioPhase)(i + 1);
         }
 
         phases = newPhases;
@@ -291,30 +330,66 @@ public class ScenarioManager : MonoBehaviour
     }
 
     // Inspector에서 phases 배열 초기화 시 Phase enum 자동 세팅 도와주는 버튼
-    [ContextMenu("Initialize Phases (13개 자동 생성)")]
+    [ContextMenu("Initialize Phases (23개 자동 생성)")]
     void InitializePhases()
     {
-        phases = new PhaseConfig[13];
-        string[] notes = {
-            "1.  인트로 - 손 인식 + 스캔 (5초)",
-            "1.5 프롤로그 - 프로젝트 소개 UI",
-            "2.  부자재/문양 선택 - Pinch",
-            "3.  조작 적응 - Pinch/Drag/Scale 연습",
-            "4.  기단 생성 및 고정 - XZ/Y 스케일 + 망치질",
-            "5.  기둥 배치 및 고정 - 망치질",
-            "6.  보아지 끼우기 → 대들보 생성 - Pinch Snap",
-            "7.  지붕 생성 및 고정 - 망치질",
-            "8.  레이어 빌드 애니메이션 (자동)",
-            "9.  차경 연출 및 공간 진입 - Push",
-            "10. 사계절/낮밤 선택",
-            "11. 바람 시점 체험 (자동)",
-            "12. 체험 종료 및 회고 (자동)"
+        ScenarioPhase[] order = {
+            ScenarioPhase.Prologue,         // ①
+            ScenarioPhase.Intro,            // ②
+            ScenarioPhase.Adaptation,       // ③
+            ScenarioPhase.MaterialSelect,   // ④
+            ScenarioPhase.Floor,            // ⑤
+            ScenarioPhase.Pillar,           // ⑥
+            ScenarioPhase.Bracket,          // ⑦
+            ScenarioPhase.Roof,             // ⑧
+            ScenarioPhase.Daedulbo,         // ⑨
+            ScenarioPhase.Soro,             // ⑩
+            ScenarioPhase.Nabijang,         // ⑪
+            ScenarioPhase.Marudori,         // ⑫
+            ScenarioPhase.Rafter,           // ⑬
+            ScenarioPhase.TileSelect,       // ⑭
+            ScenarioPhase.TilePlace,        // ⑮
+            ScenarioPhase.MaruTile,         // ⑯
+            ScenarioPhase.Wall,             // ⑰
+            ScenarioPhase.Changhoji,        // ⑱
+            ScenarioPhase.Nangan,           // ⑲
+            ScenarioPhase.LayerBuild,       // ⑳ (360도 회전)
+            ScenarioPhase.BorrowedScenery,  // ㉑
+            ScenarioPhase.Ending,           // ㉒
+            ScenarioPhase.Review            // ㉓
         };
-        for (int i = 0; i < 13; i++)
+
+        phases = new PhaseConfig[order.Length];
+        string[] notes = {
+            "① 오프닝 시네마틱",
+            "② 손 인식·로딩",
+            "③ 기단 배치",
+            "④ 목재 선택 (소나무/느티/참)",
+            "⑤ 기둥 배치·고정 (망치질)",
+            "⑥ 보아지 결구",
+            "⑦ 창방 체결 (좌우 동시 망치)",
+            "⑧ 주두 결합 (90도 회전)",
+            "⑨ 대들보 거치",
+            "⑩ 소로 고정",
+            "⑪ 나비장 결구",
+            "⑫ 마루도리·상량식",
+            "⑬ 서까래 적층 (스와이프)",
+            "⑭ 기와 색상·수막새 선택",
+            "⑮ 기와 배열",
+            "⑯ 마루기와 마감",
+            "⑰ 벽 미장 (TNTC PaintingSystem)",
+            "⑱ 창호지 시공",
+            "⑲ 난간 디자인 선택",
+            "⑳ 한옥 완성·360도 로테이션",
+            "㉑ 차경 연출",
+            "㉒ 엔딩 영상",
+            "㉓ 방명록"
+        };
+        for (int i = 0; i < phases.Length; i++)
         {
             phases[i] = new PhaseConfig
             {
-                phase = (ScenarioPhase)i,
+                phase = order[i],
                 note = notes[i],
                 activateOnEnter = new GameObject[0],
                 deactivateOnEnter = new GameObject[0],
@@ -322,8 +397,8 @@ public class ScenarioManager : MonoBehaviour
                 onExit = new UnityEvent()
             };
         }
-        // LayerBuild(index 8)는 애니메이션 끝나면 자동 다음
-        phases[8].autoAdvanceAfterSeconds = 4f;
+        // LayerBuild(index 9)는 애니메이션 끝나면 자동 다음
+        phases[9].autoAdvanceAfterSeconds = 4f;
 
         UnityEditor.EditorUtility.SetDirty(this);
     }

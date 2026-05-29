@@ -1,7 +1,10 @@
 using UnityEngine;
+using UnityEngine.Events;
 using Leap;
 using System.Collections;
 using System.Collections.Generic;
+using Hanok.Managers;
+using Hanok.Interaction;
 
 /// <summary>
 /// Phase 5 (기둥 배치) 통합 컨트롤러.
@@ -51,6 +54,8 @@ public class PillarPhaseController : MonoBehaviour
     // ── Pinch 설정 ────────────────────────────────────────────────
     [Header("── Pinch 설정 ──")]
     public float pinchThreshold = 0.85f;
+    [Tooltip("Placement only accepts a pinch, not a fist/grab. Hands with GrabStrength above this are ignored.")]
+    [Range(0f, 1f)] public float placementMaxGrabStrength = 0.55f;
     [Tooltip("손 이동 → 기둥 이동 민감도 배수 (큰 모델일 때 키움)")]
     public float positionMultiplier = 5f;
 
@@ -92,13 +97,32 @@ public class PillarPhaseController : MonoBehaviour
     // ── Leap ──────────────────────────────────────────────────────
     [Header("── Leap Motion ──")]
     public LeapServiceProvider leapProvider;
+    [SerializeField] private HandSmoother handSmoother;
 
     // ── 망치 설정 ─────────────────────────────────────────────────
     [Header("── 망치 확정 ──")]
+    [Tooltip("바닥 페이즈와 동일하게 0.3 권장. 값이 클수록 더 강한 휘두름 필요.")]
     public float hammerVelocity   = 0.3f;
+    [Tooltip("손바닥이 얼마나 아래를 향해야 하는지. -0.35는 35° 기울임 필요. 0에 가까울수록 관대.")]
+    [Range(-1f, 0f)] public float hammerPalmDownThreshold = -0.1f;
     public int   hammerHitCount   = 3;
     public float hammerTimeWindow = 2f;
     public float hammerCooldown   = 0.4f;
+    [Tooltip("Delay after hammer lock before placement input is accepted.")]
+    public float placeInputDelayAfterHammer = 0.8f;
+
+    [Tooltip("3타 확정 후 스케일 잠금/전환이 일어나기 전 대기 시간. 3번째 망치 효과음/이펙트가 끝까지 들리도록.")]
+    public float thirdHitHoldDelay = 0.45f;
+
+    [Header("── 망치 토글 가드 ──")]
+    [Tooltip("연결되면 매 프레임 IsHeightValid 값을 hammerModeController.canToggle에 set. 와이어 빨간색이면 토글 거부.")]
+    public HammerModeController hammerModeController;
+
+    [Header("── 이벤트 ──")]
+    [Tooltip("3타 확정 → 스케일 잠금 직후 발화. 망치 버튼 토글 OFF 등에 사용.")]
+    public UnityEvent onScaleLocked;
+    [Tooltip("기둥이 주초에 꽂힌(스냅 완료) 직후 발화.")]
+    public UnityEvent onPillarPlaced;
 
     // ── 내부 상태 ─────────────────────────────────────────────────
     private enum Phase { Init, ScalePhase, PlacePhase, Dragging, Placed, Cascading, Done }
@@ -113,6 +137,8 @@ public class PillarPhaseController : MonoBehaviour
     private Vector3 _grabPalmStart;
     private Vector3 _grabPillarStart;
     private bool    _heldByLeft;
+    private float   _placeInputBlockedUntil;
+    private bool    _waitingForPlaceRelease;
 
     // 첫 기둥 아웃라인 피드백
     private Renderer _pillarRenderer;
@@ -133,6 +159,12 @@ public class PillarPhaseController : MonoBehaviour
     private float _nextHammerTime;
     private readonly List<float> _hammerHits = new List<float>();
 
+    // 손 재인식 시 가짜 타격 방지 (FloorScaleController와 동일 패턴).
+    private float _lastSeenTimeL;
+    private float _lastSeenTimeR;
+    private const float handLostThreshold = 0.15f;
+    private const float handReacquireGrace = 0.25f;
+
     // 초석 글로우
     private Coroutine       _glowRoutine;
     private Renderer[]      _stoneRenderers;
@@ -146,6 +178,8 @@ public class PillarPhaseController : MonoBehaviour
 
         if (leapProvider == null)
             leapProvider = FindObjectOfType<LeapServiceProvider>();
+        if (handSmoother == null)
+            handSmoother = HandSmoother.GetOrCreate();
     }
 
     void OnEnable()
@@ -156,6 +190,8 @@ public class PillarPhaseController : MonoBehaviour
         _wasHammerDownL  = false;
         _wasHammerDownR  = false;
         _nextHammerTime  = 0f;
+        _placeInputBlockedUntil = 0f;
+        _waitingForPlaceRelease = false;
         _hammerHits.Clear();
         InitPillarPhase();
     }
@@ -216,6 +252,10 @@ public class PillarPhaseController : MonoBehaviour
 
     void Update()
     {
+        // 와이어 색에 따라 망치 토글 가드 갱신 — 높이 범위 밖이면 toggle 금지.
+        if (hammerModeController != null)
+            hammerModeController.SetCanToggle(IsHeightValid());
+
         if (leapProvider == null || _phase == Phase.Done || _phase == Phase.Init || _phase == Phase.Cascading)
             return;
 
@@ -260,42 +300,96 @@ public class PillarPhaseController : MonoBehaviour
 
     void TickHammer(Hand left, Hand right)
     {
-        bool hitL = left  != null && DetectHammerStrike(left,  ref _wasHammerDownL);
-        bool hitR = right != null && DetectHammerStrike(right, ref _wasHammerDownR);
+        if (!IsHeightValid())
+        {
+            _wasHammerDownL = false;
+            _wasHammerDownR = false;
+            _hammerHits.Clear();
+            return;
+        }
+
+        // 손 재인식 grace period 체크 — 손이 사라졌다가 다시 잡힌 직후엔 무시.
+        bool leftFreshlyAcquired  = left  != null && (Time.time - _lastSeenTimeL) > handLostThreshold;
+        bool rightFreshlyAcquired = right != null && (Time.time - _lastSeenTimeR) > handLostThreshold;
+
+        bool hitL = left  != null && !leftFreshlyAcquired  && DetectHammerStrike(left,  ref _wasHammerDownL);
+        bool hitR = right != null && !rightFreshlyAcquired && DetectHammerStrike(right, ref _wasHammerDownR);
+
+        if (leftFreshlyAcquired)  _wasHammerDownL = false;
+        if (rightFreshlyAcquired) _wasHammerDownR = false;
+
+        if (left  != null) _lastSeenTimeL = Time.time;
+        if (right != null) _lastSeenTimeR = Time.time;
+
         if (left  == null) _wasHammerDownL = false;
         if (right == null) _wasHammerDownR = false;
 
-        if (hitL) RegisterHit();
-        if (hitR) RegisterHit();
+        if (hitL || hitR)
+        {
+            Hand hitHand = hitL && hitR
+                ? (left.PalmVelocity.y <= right.PalmVelocity.y ? left : right)
+                : hitL ? left : right;
+            RegisterHit(hitHand);
+        }
     }
 
     bool DetectHammerStrike(Hand hand, ref bool wasDown)
     {
-        bool fastDown  = hand.PalmVelocity.y < -hammerVelocity;
-        bool triggered = fastDown && !wasDown && Time.time >= _nextHammerTime;
-        wasDown = fastDown;
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) return false;
+
+        bool palmDown = smooth.PalmNormal.y < hammerPalmDownThreshold;
+        bool fastDown = smooth.PalmVelocity.y < -hammerVelocity;
+        bool striking = palmDown && fastDown;
+        bool triggered = striking && !wasDown && Time.time >= _nextHammerTime;
+        wasDown = striking;
         return triggered;
     }
 
-    void RegisterHit()
+    void RegisterHit(Hand hand)
     {
         _nextHammerTime = Time.time + hammerCooldown;
+        PlayHammerFeedback(hand);
         _hammerHits.Add(Time.time);
         _hammerHits.RemoveAll(t => Time.time - t > hammerTimeWindow);
         Debug.Log($"[PillarPhase] 망치 {_hammerHits.Count}/{hammerHitCount}");
         if (_hammerHits.Count >= hammerHitCount)
         {
             _hammerHits.Clear();
-            LockScaleAndEnterPlace();
+            // 3번째 망치 효과음이 끝까지 들리도록 잠시 대기 후 잠금.
+            StartCoroutine(DelayedLockScale());
         }
+    }
+
+    IEnumerator DelayedLockScale()
+    {
+        if (thirdHitHoldDelay > 0f)
+            yield return new WaitForSeconds(thirdHitHoldDelay);
+        LockScaleAndEnterPlace();
+    }
+
+    void PlayHammerFeedback(Hand hand)
+    {
+        if (EffectManager.Instance == null) return;
+
+        SmoothedHand smooth = SmoothHand(hand);
+        Vector3 position = smooth.IsValid
+            ? smooth.PalmPosition
+            : firstPillar != null ? firstPillar.position : transform.position;
+        EffectManager.Instance.PlayHammerEffect(position);
     }
 
     void LockScaleAndEnterPlace()
     {
         _twoHandTracking = false;
         _wasPinching     = true;
+        _placeInputBlockedUntil = Time.time + placeInputDelayAfterHammer;
+        _waitingForPlaceRelease = true;
         _pillarScaleOutline?.Hide();
         _phase = Phase.PlacePhase;
+
+        // 망치 3타 확정 → 외부 훅 (예: 망치 토글 OFF).
+        if (onScaleLocked != null) onScaleLocked.Invoke();
         Debug.Log($"[PillarPhase] 스케일 고정! Y={firstPillar.localScale.y:F2} → PlacePhase (핀치로 잡아 주초에 배치)");
 
         if (_glowRoutine != null) StopCoroutine(_glowRoutine);
@@ -308,10 +402,25 @@ public class PillarPhaseController : MonoBehaviour
     {
         if (firstPillar == null) return;
 
+        if (Time.time < _placeInputBlockedUntil)
+            return;
+
+        if (_waitingForPlaceRelease)
+        {
+            bool leftReleased = IsPlacePinchReleased(left);
+            bool rightReleased = IsPlacePinchReleased(right);
+            if (leftReleased && rightReleased)
+            {
+                _waitingForPlaceRelease = false;
+                _wasPinching = false;
+            }
+            return;
+        }
+
         if (_phase == Phase.Dragging)
         {
             Hand heldHand = _heldByLeft ? left : right;
-            if (heldHand == null || heldHand.PinchStrength < pinchThreshold * 0.6f)
+            if (!IsPlacementPinchHeld(heldHand, pinchThreshold * 0.6f))
             {
                 // 핀치 해제 → 스냅 시도
                 _wasPinching = false;
@@ -322,6 +431,8 @@ public class PillarPhaseController : MonoBehaviour
                     Debug.Log("[PillarPhase] 기둥 꽂힘! → 낙하 시작");
                     StopGlow();
                     StartCoroutine(PlaceBurstAndCascade());
+                    // 주초 스냅 완료 → 외부 훅 (예: 망치 토글 OFF).
+                    if (onPillarPlaced != null) onPillarPlaced.Invoke();
                 }
                 else
                 {
@@ -332,14 +443,17 @@ public class PillarPhaseController : MonoBehaviour
                 return;
             }
             // 드래그
-            Vector3 palmDelta = heldHand.PalmPosition - _grabPalmStart;
+            SmoothedHand heldSmooth = SmoothHand(heldHand);
+            if (!heldSmooth.IsValid) return;
+
+            Vector3 palmDelta = heldSmooth.PalmPosition - _grabPalmStart;
             firstPillar.position = _grabPillarStart + palmDelta * positionMultiplier;
             return;
         }
 
         // PlacePhase: 핀치 시작 감지
-        bool leftPinch  = left  != null && left.PinchStrength  >= pinchThreshold;
-        bool rightPinch = right != null && right.PinchStrength >= pinchThreshold;
+        bool leftPinch  = IsPlacementPinchHeld(left, pinchThreshold);
+        bool rightPinch = IsPlacementPinchHeld(right, pinchThreshold);
 
         if (!leftPinch && !rightPinch) { _wasPinching = false; return; }
         if (_wasPinching) return;
@@ -347,13 +461,29 @@ public class PillarPhaseController : MonoBehaviour
         _wasPinching    = true;
         _heldByLeft     = leftPinch && (!rightPinch || left.PinchStrength >= right.PinchStrength);
         Hand h          = _heldByLeft ? left : right;
-        _grabPalmStart  = h.PalmPosition;
+        SmoothedHand smooth = SmoothHand(h);
+        if (!smooth.IsValid) return;
+        _grabPalmStart  = smooth.PalmPosition;
         _grabPillarStart = firstPillar.position;
         _phase          = Phase.Dragging;
         Debug.Log($"[PillarPhase] 기둥 잡음 ({(_heldByLeft ? "왼손" : "오른손")})");
     }
 
     // ── 높이 피드백 ───────────────────────────────────────────────
+
+    bool IsPlacementPinchHeld(Hand hand, float threshold)
+    {
+        return hand != null
+               && hand.PinchStrength >= threshold
+               && hand.GrabStrength <= placementMaxGrabStrength;
+    }
+
+    bool IsPlacePinchReleased(Hand hand)
+    {
+        return hand == null
+               || hand.PinchStrength < pinchThreshold * 0.6f
+               || hand.GrabStrength > placementMaxGrabStrength;
+    }
 
     void UpdatePillarFeedback()
     {
@@ -436,7 +566,15 @@ public class PillarPhaseController : MonoBehaviour
             return;
         }
 
-        float dist = Vector3.Distance(left.PalmPosition, right.PalmPosition);
+        SmoothedHand smoothLeft = SmoothHand(left);
+        SmoothedHand smoothRight = SmoothHand(right);
+        if (!smoothLeft.IsValid || !smoothRight.IsValid)
+        {
+            _twoHandTracking = false;
+            return;
+        }
+
+        float dist = Vector3.Distance(smoothLeft.PalmPosition, smoothRight.PalmPosition);
         if (dist < minHandDist) dist = minHandDist;
 
         if (!_twoHandTracking)
@@ -609,6 +747,28 @@ public class PillarPhaseController : MonoBehaviour
         for (int i = 1; i < renderers.Length; i++)
             bounds.Encapsulate(renderers[i].bounds);
         return bounds.center;
+    }
+
+    private SmoothedHand SmoothHand(Hand hand)
+    {
+        return handSmoother != null ? handSmoother.SmoothCached(hand) : RawPassthrough(hand);
+    }
+
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid = true;
+        result.IsLeft = hand.IsLeft;
+        result.Confidence = hand.Confidence;
+        result.PalmPosition = hand.PalmPosition;
+        result.PalmNormal = hand.PalmNormal;
+        result.PalmVelocity = hand.PalmVelocity;
+        result.PinchStrength = hand.PinchStrength;
+        result.GrabStrength = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
     }
 
 #if UNITY_EDITOR

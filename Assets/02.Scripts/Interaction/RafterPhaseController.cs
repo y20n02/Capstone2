@@ -1,0 +1,160 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.Events;
+
+namespace Hanok.Interaction
+{
+    /// <summary>
+    /// 서까래(椽) 적층 페이즈.
+    /// 흐름:
+    ///  1) OnEnable → 서까래들을 위로 띄우고 비활성화 (Prepare)
+    ///  2) 좌→우 스와이프 감지
+    ///  3) 적층 애니메이션 재생 (168칸 순차 낙하)
+    ///  4) 애니메이션 완료 → onRafterComplete 발사 + (옵션) ScenarioManager.AdvancePhase
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class RafterPhaseController : MonoBehaviour
+    {
+        [Header("── References ──")]
+        [Tooltip("서까래 적층 애니메이터.")]
+        public RafterStackAnimator stackAnimator;
+
+        [Tooltip("좌→우 스와이프 감지기. 비워두면 자식에서 자동 탐색.")]
+        public LeapHandSwipeDetector swipeDetector;
+
+        [Header("── Behavior ──")]
+        [Tooltip("OnEnable 직후 자동으로 Prepare (서까래 위로 띄우기 + 비활성화).")]
+        public bool prepareOnEnable = true;
+
+        [Tooltip("스와이프 트리거 활성화 전 대기 시간 (페이즈 진입 직후 카메라 이동 등 고려).")]
+        public float swipeEnableDelay = 0.5f;
+
+        [Tooltip("애니메이션 완료 후 다음 페이즈 자동 진행.")]
+        public bool autoAdvanceOnComplete = true;
+
+        [Tooltip("AdvancePhase 호출 전 추가 대기 시간 (마지막 서까래 보고 음미할 시간).")]
+        public float advanceDelay = 1.5f;
+
+        [Header("── Events ──")]
+        [Tooltip("스와이프 감지되어 적층 시작 직후.")]
+        public UnityEvent onStackStarted;
+
+        [Tooltip("적층 애니메이션 완료 직후.")]
+        public UnityEvent onRafterComplete;
+
+        // ── 내부 상태 ────────────────────────────────────────────────
+        private enum Phase { Idle, WaitingForSwipe, Animating, Done }
+        private Phase _phase = Phase.Idle;
+        private Coroutine _enableSwipeRoutine;
+
+        void Awake()
+        {
+            if (stackAnimator == null) stackAnimator = GetComponentInChildren<RafterStackAnimator>(true);
+            if (swipeDetector == null) swipeDetector = GetComponentInChildren<LeapHandSwipeDetector>(true);
+        }
+
+        void OnEnable()
+        {
+            if (stackAnimator == null)
+            {
+                Debug.LogError("[RafterPhase] stackAnimator 미할당!");
+                return;
+            }
+            if (swipeDetector == null)
+            {
+                Debug.LogError("[RafterPhase] swipeDetector 미할당!");
+                return;
+            }
+
+            _phase = Phase.Idle;
+
+            // 1) 서까래 준비 (위로 띄우기 + 비활성화)
+            if (prepareOnEnable)
+            {
+                stackAnimator.Prepare();
+            }
+
+            // 2) 애니메이션 완료 콜백 연결
+            stackAnimator.OnStackAnimationComplete.RemoveListener(HandleAnimationComplete);
+            stackAnimator.OnStackAnimationComplete.AddListener(HandleAnimationComplete);
+
+            // 3) 스와이프 콜백 연결 (지연 후 활성화)
+            swipeDetector.OnSwipeDetected.RemoveListener(HandleSwipe);
+            swipeDetector.OnSwipeDetected.AddListener(HandleSwipe);
+            swipeDetector.enabled = false;
+
+            if (_enableSwipeRoutine != null) StopCoroutine(_enableSwipeRoutine);
+            _enableSwipeRoutine = StartCoroutine(EnableSwipeAfterDelay());
+        }
+
+        void OnDisable()
+        {
+            if (stackAnimator != null)
+                stackAnimator.OnStackAnimationComplete.RemoveListener(HandleAnimationComplete);
+            if (swipeDetector != null)
+            {
+                swipeDetector.OnSwipeDetected.RemoveListener(HandleSwipe);
+                swipeDetector.enabled = false;
+            }
+            if (_enableSwipeRoutine != null)
+            {
+                StopCoroutine(_enableSwipeRoutine);
+                _enableSwipeRoutine = null;
+            }
+        }
+
+        IEnumerator EnableSwipeAfterDelay()
+        {
+            if (swipeEnableDelay > 0f)
+                yield return new WaitForSeconds(swipeEnableDelay);
+
+            swipeDetector.enabled = true;
+            _phase = Phase.WaitingForSwipe;
+            Debug.Log("[RafterPhase] 스와이프 대기 중 — 손을 왼쪽 → 오른쪽으로 스와이프하세요.");
+        }
+
+        void HandleSwipe()
+        {
+            if (_phase != Phase.WaitingForSwipe) return;
+
+            _phase = Phase.Animating;
+            swipeDetector.enabled = false; // 중복 트리거 방지
+            Debug.Log("[RafterPhase] 스와이프 감지 → 적층 시작");
+
+            onStackStarted?.Invoke();
+            stackAnimator.PlayStackAnimation();
+        }
+
+        void HandleAnimationComplete()
+        {
+            if (_phase != Phase.Animating) return;
+
+            _phase = Phase.Done;
+            Debug.Log("[RafterPhase] 적층 애니메이션 완료");
+
+            onRafterComplete?.Invoke();
+
+            if (autoAdvanceOnComplete)
+                StartCoroutine(AdvanceAfterDelay());
+        }
+
+        IEnumerator AdvanceAfterDelay()
+        {
+            yield return new WaitForSeconds(advanceDelay);
+            if (ScenarioManager.Instance != null)
+            {
+                Debug.Log("[RafterPhase] ScenarioManager.AdvancePhase() 호출");
+                ScenarioManager.Instance.AdvancePhase();
+            }
+            else
+            {
+                Debug.LogWarning("[RafterPhase] ScenarioManager.Instance 없음 — 자동 진행 스킵.");
+            }
+        }
+
+#if UNITY_EDITOR
+        [ContextMenu("Force Trigger Swipe (Test)")]
+        private void ForceTriggerSwipe() => HandleSwipe();
+#endif
+    }
+}

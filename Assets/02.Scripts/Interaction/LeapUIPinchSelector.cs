@@ -78,6 +78,15 @@ public class LeapUIPinchSelector : MonoBehaviour
             return;
         }
 
+        // Pattern B: hide cursor when the canvas it belongs to is not active in the scene
+        if (!targetCanvas.isActiveAndEnabled || !targetCanvas.gameObject.activeInHierarchy)
+        {
+            ClearHover();
+            _pressed = false;
+            SetCursorVisible(false);
+            return;
+        }
+
         if (!TryGetPointerHand(out SmoothedHand hand))
         {
             ClearHover();
@@ -118,7 +127,7 @@ public class LeapUIPinchSelector : MonoBehaviour
         float bestScore = -1f;
         foreach (Hand raw in frame.Hands)
         {
-            SmoothedHand hand = handSmoother != null ? handSmoother.Smooth(raw) : RawPassthrough(raw);
+            SmoothedHand hand = handSmoother != null ? handSmoother.SmoothCached(raw) : RawPassthrough(raw);
             if (!hand.IsValid) continue;
 
             float score = hand.PinchStrength + hand.Confidence * 0.25f;
@@ -231,6 +240,14 @@ public class LeapUIPinchSelector : MonoBehaviour
     {
         if (cursor != null && cursor.gameObject.activeSelf != visible)
             cursor.gameObject.SetActive(visible);
+    }
+
+    private void OnDisable()
+    {
+        // Component disabled or GameObject deactivated → make sure cursor and hover state clean up.
+        ClearHover();
+        _pressed = false;
+        SetCursorVisible(false);
     }
 
     private void EnsureEventSystem()

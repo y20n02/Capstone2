@@ -6,6 +6,7 @@ using UnityEngine.Events;
 using Leap;
 using Hanok.Camera;
 using Unity.Cinemachine;
+using Hanok.Interaction;
 
 /// <summary>
 /// Phase 4: 기단 생성 및 고정 (카메라 분할 버전)
@@ -38,6 +39,7 @@ public class FloorController : MonoBehaviour
 
     [Header("Leap")]
     [SerializeField] private LeapProvider leapProvider;
+    [SerializeField] private HandSmoother handSmoother;
 
     [Header("기단")]
     [Tooltip("기단_Anchor Transform — 실제 이동/스케일 대상")]
@@ -233,6 +235,8 @@ public class FloorController : MonoBehaviour
     {
         if (leapProvider == null)
             leapProvider = FindAnyObjectByType<LeapProvider>();
+        if (handSmoother == null)
+            handSmoother = HandSmoother.GetOrCreate();
         if (cameraManager == null)
             cameraManager = FindAnyObjectByType<CameraManager>();
 
@@ -311,14 +315,23 @@ public class FloorController : MonoBehaviour
         }
 
         // Leap-로컬 공간에서 PalmNormal Y 판정
-        Vector3 lNormL = LocalDir(left.PalmNormal);
-        Vector3 rNormL = LocalDir(right.PalmNormal);
+        SmoothedHand smoothLeft = SmoothHand(left);
+        SmoothedHand smoothRight = SmoothHand(right);
+        if (!smoothLeft.IsValid || !smoothRight.IsValid)
+        {
+            _inYGesture = false;
+            _yGestureType = YGestureType.None;
+            return;
+        }
+
+        Vector3 lNormL = LocalDir(smoothLeft.PalmNormal);
+        Vector3 rNormL = LocalDir(smoothRight.PalmNormal);
         bool bothPalmDown = lNormL.y < -palmOrientThreshold && rNormL.y < -palmOrientThreshold;
         bool bothPalmUp   = lNormL.y >  palmOrientThreshold && rNormL.y >  palmOrientThreshold;
 
         // Leap-로컬 공간에서 손 위치의 Y 평균
-        float lLy = LocalPoint(left.PalmPosition).y;
-        float rLy = LocalPoint(right.PalmPosition).y;
+        float lLy = LocalPoint(smoothLeft.PalmPosition).y;
+        float rLy = LocalPoint(smoothRight.PalmPosition).y;
         float avgY = (lLy + rLy) * 0.5f;
 
         if (bothPalmDown || bothPalmUp)
@@ -389,14 +402,23 @@ public class FloorController : MonoBehaviour
             return;
         }
 
-        bool leftFist  = left.GrabStrength  >= fistThreshold;
-        bool rightFist = right.GrabStrength >= fistThreshold;
-        bool leftOpen  = left.GrabStrength  <= openThreshold;
-        bool rightOpen = right.GrabStrength <= openThreshold;
+        SmoothedHand smoothLeft = SmoothHand(left);
+        SmoothedHand smoothRight = SmoothHand(right);
+        if (!smoothLeft.IsValid || !smoothRight.IsValid)
+        {
+            _inXZGesture = false;
+            _xzGestureType = XZGestureType.None;
+            return;
+        }
+
+        bool leftFist  = smoothLeft.GrabStrength  >= fistThreshold;
+        bool rightFist = smoothRight.GrabStrength >= fistThreshold;
+        bool leftOpen  = smoothLeft.GrabStrength  <= openThreshold;
+        bool rightOpen = smoothRight.GrabStrength <= openThreshold;
 
         // Leap-로컬 공간의 수평 거리 (Leap X·Z 평면)
-        Vector3 lPosL = LocalPoint(left.PalmPosition);
-        Vector3 rPosL = LocalPoint(right.PalmPosition);
+        Vector3 lPosL = LocalPoint(smoothLeft.PalmPosition);
+        Vector3 rPosL = LocalPoint(smoothRight.PalmPosition);
         float horizDist = Vector2.Distance(new Vector2(lPosL.x, lPosL.z), new Vector2(rPosL.x, rPosL.z));
 
         bool fistActive = leftFist && rightFist;
@@ -774,14 +796,17 @@ public class FloorController : MonoBehaviour
     {
         if (hand == null || Time.time < _nextHammerTime) return false;
 
-        if (hand.GrabStrength < fistThreshold)
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) return false;
+
+        if (smooth.GrabStrength < fistThreshold)
         {
             _wasHammerDown = false;
             return false;
         }
 
         // Leap-로컬 공간의 아래 방향 속도
-        Vector3 velLocal = LocalDir(hand.PalmVelocity);
+        Vector3 velLocal = LocalDir(smooth.PalmVelocity);
         bool striking = velLocal.y < -hammerVelocity;
         bool edgeTrigger = striking && !_wasHammerDown;
         _wasHammerDown = striking;
@@ -1161,6 +1186,28 @@ public class FloorController : MonoBehaviour
 
     private Vector3 LocalPoint(Vector3 worldPoint)
         => leapProvider != null ? leapProvider.transform.InverseTransformPoint(worldPoint) : worldPoint;
+
+    private SmoothedHand SmoothHand(Hand hand)
+    {
+        return handSmoother != null ? handSmoother.SmoothCached(hand) : RawPassthrough(hand);
+    }
+
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid = true;
+        result.IsLeft = hand.IsLeft;
+        result.Confidence = hand.Confidence;
+        result.PalmPosition = hand.PalmPosition;
+        result.PalmNormal = hand.PalmNormal;
+        result.PalmVelocity = hand.PalmVelocity;
+        result.PinchStrength = hand.PinchStrength;
+        result.GrabStrength = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
+    }
 
     private static float EaseOutCubic(float t)
         => 1f - Mathf.Pow(1f - t, 3f);

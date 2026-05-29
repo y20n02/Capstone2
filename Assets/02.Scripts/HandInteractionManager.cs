@@ -1,5 +1,6 @@
 using UnityEngine;
 using Leap;
+using Hanok.Interaction;
 
 /// <summary>
 /// Leap Motion 제스처를 감지해 기둥 인터랙션을 처리합니다.
@@ -13,6 +14,7 @@ public class HandInteractionManager : MonoBehaviour
 {
     [Header("Leap Motion")]
     public LeapServiceProvider leapProvider;
+    [SerializeField] private HandSmoother handSmoother;
 
     [Header("연동")]
     public SnapGrid snapGrid;
@@ -47,6 +49,8 @@ public class HandInteractionManager : MonoBehaviour
     {
         if (leapProvider == null)
             leapProvider = FindAnyObjectByType<LeapServiceProvider>();
+        if (handSmoother == null)
+            handSmoother = HandSmoother.GetOrCreate();
         if (snapGrid == null)
             snapGrid = FindAnyObjectByType<SnapGrid>();
     }
@@ -86,7 +90,10 @@ public class HandInteractionManager : MonoBehaviour
             return;
         }
 
-        PillarController nearest = FindNearestPillar(hand.Index.TipPosition, grabRadius * 2f);
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) return;
+
+        PillarController nearest = FindNearestPillar(smooth.IndexTipPosition, grabRadius * 2f);
 
         if (nearest != _inRangePillar)
         {
@@ -102,12 +109,15 @@ public class HandInteractionManager : MonoBehaviour
     {
         if (hand == null) { Release(); _wasPinching = false; return; }
 
-        bool pinching = hand.PinchStrength >= pinchThreshold;
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) { Release(); _wasPinching = false; return; }
+
+        bool pinching = smooth.PinchStrength >= pinchThreshold;
 
         if (pinching && !_wasPinching)
         {
             _wasPinching = true;
-            TryGrab(hand.Index.TipPosition);
+            TryGrab(smooth.IndexTipPosition);
         }
         else if (!pinching && _wasPinching)
         {
@@ -116,7 +126,7 @@ public class HandInteractionManager : MonoBehaviour
         }
 
         if (_heldPillar != null && pinching)
-            DragPillar(hand.PalmPosition);
+            DragPillar(smooth.PalmPosition);
     }
 
     private void TryGrab(Vector3 tipPos)
@@ -192,8 +202,16 @@ public class HandInteractionManager : MonoBehaviour
             return;
         }
 
-        float leftY  = left.PalmPosition.y;
-        float rightY = right.PalmPosition.y;
+        SmoothedHand smoothLeft = SmoothHand(left);
+        SmoothedHand smoothRight = SmoothHand(right);
+        if (!smoothLeft.IsValid || !smoothRight.IsValid)
+        {
+            _twoHandTracking = false;
+            return;
+        }
+
+        float leftY  = smoothLeft.PalmPosition.y;
+        float rightY = smoothRight.PalmPosition.y;
 
         if (!_twoHandTracking)
         {
@@ -240,5 +258,27 @@ public class HandInteractionManager : MonoBehaviour
             if (d < best) { best = d; found = p; }
         }
         return found;
+    }
+
+    private SmoothedHand SmoothHand(Hand hand)
+    {
+        return handSmoother != null ? handSmoother.SmoothCached(hand) : RawPassthrough(hand);
+    }
+
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid = true;
+        result.IsLeft = hand.IsLeft;
+        result.Confidence = hand.Confidence;
+        result.PalmPosition = hand.PalmPosition;
+        result.PalmNormal = hand.PalmNormal;
+        result.PalmVelocity = hand.PalmVelocity;
+        result.PinchStrength = hand.PinchStrength;
+        result.GrabStrength = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
     }
 }

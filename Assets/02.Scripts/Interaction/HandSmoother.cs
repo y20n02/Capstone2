@@ -78,6 +78,10 @@ namespace Hanok.Interaction
         private readonly HandFilters _rightF = new HandFilters();
         private Vector3 _leftPrevPos, _rightPrevPos;
         private bool    _leftHasPrev, _rightHasPrev;
+        private int _leftCacheFrame = -1;
+        private int _rightCacheFrame = -1;
+        private SmoothedHand _leftCached;
+        private SmoothedHand _rightCached;
 
         // ??????????????????????????????????????????????
         // Lifecycle
@@ -173,11 +177,40 @@ namespace Hanok.Interaction
             return result;
         }
 
+        public SmoothedHand SmoothCached(Hand hand)
+        {
+            if (hand == null) return default;
+
+            int frame = Time.frameCount;
+            if (hand.IsLeft)
+            {
+                if (_leftCacheFrame == frame) return _leftCached;
+                _leftCached = Smooth(hand);
+                _leftCacheFrame = frame;
+                return _leftCached;
+            }
+
+            if (_rightCacheFrame == frame) return _rightCached;
+            _rightCached = Smooth(hand);
+            _rightCacheFrame = frame;
+            return _rightCached;
+        }
+
         /// <summary>?먯씠 ?щ씪議뚮떎媛 ?뚯븘?붿쓣 ???꾪꽣 ?곹깭瑜?由ъ뀑?댁꽌 ?먰봽(snap-in) 諛⑹?.</summary>
         public void ResetFilter(bool left)
         {
-            if (left) { _leftF.Reset();  _leftHasPrev  = false; }
-            else      { _rightF.Reset(); _rightHasPrev = false; }
+            if (left)
+            {
+                _leftF.Reset();
+                _leftHasPrev = false;
+                _leftCacheFrame = -1;
+            }
+            else
+            {
+                _rightF.Reset();
+                _rightHasPrev = false;
+                _rightCacheFrame = -1;
+            }
         }
 
         // ??????????????????????????????????????????????

@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: c9da406da44e43f4aa8dbcf40037138a
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 349138
+  packageName: "KHS - Jeju Yongmeori(dragon\u2019s head) Coast Pack, Korea"
+  packageVersion: 1.0
+  assetPath: Assets/YongmeoriCoast/Scripts/Utilities.cs
+  uploadId: 870668

@@ -1,38 +1,84 @@
 ﻿using UnityEngine;
 using Leap;
+using System.Collections;
+using System.Reflection;
 
 /// <summary>
-/// GhostHands??Generic Hand_Left / Right媛 ??踰덉㎏ Play遺????蹂댁씠??
-/// Ultraleap SDK 珥덇린??踰꾧렇瑜??닿껐?⑸땲??
-///
-/// [?ъ슜踰?
-/// GhostHands GameObject?????ㅽ겕由쏀듃瑜?Add Component?섏꽭??
-/// Leap Provider ?꾨뱶??Physical Hands Manager瑜??쒕옒洹명븯?몄슂.
-/// (Hand_Left/Right???먮룞 ?먯깋?⑸땲??
+/// Keeps the Ultraleap GhostHands prefab wired to the active Leap provider.
+/// Some package components reset during play-mode startup, so this retries
+/// after the first couple of frames.
 /// </summary>
 public class HandVisibilityFixer : MonoBehaviour
 {
-    [Header("??紐⑤뜽 ?ㅻ툕?앺듃 (鍮꾩썙?먮㈃ ?먮룞 ?먯깋)")]
+    [Header("Hand Model Objects")]
     public GameObject handLeft;
     public GameObject handRight;
 
     [Header("Leap Provider")]
-    [Tooltip("Physical Hands Manager瑜??쒕옒洹명븯?몄슂.")]
+    [Tooltip("The LeapServiceProvider used by the GhostHands prefab.")]
     public LeapProvider leapProvider;
 
+    [Header("Service Connection")]
+    [Tooltip("Force the desktop provider to connect to the local Ultraleap service endpoint.")]
+    public bool forceLocalServiceConnection = true;
+    public string serviceIP = "127.0.0.1";
+    public string servicePort = "12345";
+
     void Awake()
+    {
+        ResolveReferences();
+        ConfigureServiceConnection();
+        ForceActivateHands();
+        ForceReconnectProvider();
+    }
+
+    IEnumerator Start()
+    {
+        yield return null;
+        yield return null;
+
+        PrepareProviderFrames();
+        ResolveReferences();
+        ForceActivateHands();
+        ForceReconnectProvider();
+    }
+
+    private void ResolveReferences()
     {
         if (leapProvider == null)
             leapProvider = FindAnyObjectByType<LeapServiceProvider>();
 
         if (handLeft == null || handRight == null)
             AutoFindHandModels();
+    }
 
-        // Step 1: 鍮꾪솢?깊솕 ?곹깭濡??쒖옉?섎뒗 臾몄젣 ?닿껐
-        ForceActivateHands();
+    private void ConfigureServiceConnection()
+    {
+        if (!forceLocalServiceConnection) return;
 
-        // Step 2: HandModelBase??leapProvider ?ы븷?????대? ?대깽???먮룞 ?ш뎄??
-        ForceReconnectProvider();
+        var serviceProvider = leapProvider as LeapServiceProvider;
+        if (serviceProvider == null) return;
+
+        serviceProvider._useInterpolation = false;
+        serviceProvider.SetTargetServiceIPPortToConnectTo(serviceIP, servicePort);
+        ResetProviderFrameBuffers(serviceProvider);
+        Debug.Log($"[HandVisibilityFixer] Forced Leap service connection to {serviceIP}:{servicePort}.");
+    }
+
+    private void PrepareProviderFrames()
+    {
+        var serviceProvider = leapProvider as LeapServiceProvider;
+        if (serviceProvider == null) return;
+
+        serviceProvider._useInterpolation = false;
+        ResetProviderFrameBuffers(serviceProvider);
+    }
+
+    private void ResetProviderFrameBuffers(LeapServiceProvider serviceProvider)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var method = typeof(LeapServiceProvider).GetMethod("ClearCurrentFrames", flags);
+        method?.Invoke(serviceProvider, null);
     }
 
     private void AutoFindHandModels()
@@ -64,12 +110,25 @@ public class HandVisibilityFixer : MonoBehaviour
     {
         if (leapProvider == null) return;
 
-        // HandModelBase.leapProvider ?꾨줈?쇳떚 setter媛 ?대깽???ш뎄?낆쓣 泥섎━??
+        var toggles = GetComponentsInChildren<HandEnableDisable>(includeInactive: true);
+        foreach (var toggle in toggles)
+        {
+            if (toggle == null) continue;
+            SetHandEnableDisableProvider(toggle);
+        }
+
         var handModels = GetComponentsInChildren<HandModelBase>(includeInactive: true);
         foreach (var model in handModels)
         {
             model.leapProvider = leapProvider;
-            Debug.Log($"[HandVisibilityFixer] {model.name} ??{leapProvider.name} ?ъ뿰寃??꾨즺");
+            Debug.Log($"[HandVisibilityFixer] Reconnected {model.name} to {leapProvider.name}.");
         }
+    }
+
+    private void SetHandEnableDisableProvider(HandEnableDisable toggle)
+    {
+        var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var field = typeof(HandEnableDisable).GetField("leapProvider", flags);
+        if (field != null) field.SetValue(toggle, leapProvider);
     }
 }

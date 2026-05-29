@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using Leap;
+using Hanok.Managers;
+using Hanok.Interaction;
 
 
 /// <summary>
@@ -24,6 +26,7 @@ public class PillarController : MonoBehaviour
 
     [Header("Leap")]
     [SerializeField] private LeapProvider leapProvider;
+    [SerializeField] private HandSmoother handSmoother;
 
     [Header("기둥 오브젝트")]
     [Tooltip("스케일 조절 기준 기둥 1개 (이 스케일이 모든 기둥에 복사됨)")]
@@ -62,6 +65,8 @@ public class PillarController : MonoBehaviour
     public float pinchRadius = 0.25f;
     [Tooltip("이 거리 이내에서 놓으면 슬롯에 스냅 (m)")]
     public float snapDistance = 0.30f;
+    [Tooltip("Delay after hammer lock before placement input is accepted.")]
+    public float placeInputDelayAfterHammer = 0.8f;
 
     [Header("스케일 와이어프레임 아웃라인 (선택)")]
     [Tooltip("ScalePhase 중 기둥 외곽선 — PillarScaleOutline 컴포넌트가 있는 오브젝트")]
@@ -80,6 +85,8 @@ public class PillarController : MonoBehaviour
     public UnityEvent onAllPlaced;
 
     [Header("디버그")]
+    [Tooltip("If false, this component stays available for helper calls but does not read Leap input or run the pillar phase.")]
+    public bool runPhaseLogic = true;
     public bool logTransitions = true;
 
     // ─────────────────────────────────────────────────
@@ -99,6 +106,8 @@ public class PillarController : MonoBehaviour
     private Vector3 _dragOffset;
     private bool[] _placedState;
     private int _placedCount;
+    private float _placeInputBlockedUntil;
+    private bool _waitingForPlaceRelease;
 
 
     // ─────────────────────────────────────────────────
@@ -108,6 +117,7 @@ public class PillarController : MonoBehaviour
     private void Awake()
     {
         if (leapProvider == null) leapProvider = FindAnyObjectByType<LeapProvider>();
+        if (handSmoother == null) handSmoother = HandSmoother.GetOrCreate();
         if (leapProvider == null) Debug.LogError("[PillarController] LeapProvider 없음");
 
         int count = pillars != null ? pillars.Length : 0;
@@ -116,6 +126,12 @@ public class PillarController : MonoBehaviour
 
     private void OnEnable()
     {
+        if (!ShouldRunPhaseLogic())
+        {
+            enabled = false;
+            return;
+        }
+
         ResetState();
         EnterScalePhase();
     }
@@ -128,6 +144,7 @@ public class PillarController : MonoBehaviour
 
     private void Update()
     {
+        if (!ShouldRunPhaseLogic()) return;
         if (leapProvider == null || CurrentMode == Mode.Done) return;
 
         Frame frame = leapProvider.CurrentFrame;
@@ -164,6 +181,8 @@ public class PillarController : MonoBehaviour
         _inScaleGesture = false;
         _draggingIndex = -1;
         _placedCount = 0;
+        _placeInputBlockedUntil = 0f;
+        _waitingForPlaceRelease = false;
         int count = pillars != null ? pillars.Length : 0;
         if (_placedState == null || _placedState.Length != count)
             _placedState = new bool[count];
@@ -208,6 +227,8 @@ public class PillarController : MonoBehaviour
         _wasHammerDown = false;
         _hammerHits.Clear();
         _nextHammerTime = Time.time + hammerCooldown;
+        _placeInputBlockedUntil = Time.time + placeInputDelayAfterHammer;
+        _waitingForPlaceRelease = true;
 
         onScaleLocked?.Invoke();
         if (logTransitions) Debug.Log($"[PillarController] 스케일 고정: Y={lockedScale.y:F2} → PlacePhase");
@@ -224,6 +245,26 @@ public class PillarController : MonoBehaviour
         if (logTransitions) Debug.Log("[PillarController] 모든 기둥 배치 완료 → 다음 Phase");
     }
 
+    private bool ShouldRunPhaseLogic()
+    {
+        if (!runPhaseLogic) return false;
+
+        PillarPhaseController[] phaseControllers =
+            FindObjectsByType<PillarPhaseController>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        if (phaseControllers != null && phaseControllers.Length > 0)
+            return false;
+
+        bool hasPlaceSetup = scalePillar != null
+            && pillars != null && pillars.Length > 0
+            && chusokSlots != null && chusokSlots.Length > 0
+            && spawnAnchor != null;
+
+        if (!hasPlaceSetup)
+            return false;
+
+        return true;
+    }
+
     // ─────────────────────────────────────────────────
     // ScalePhase: 양손 주먹 Y 스케일
     // ─────────────────────────────────────────────────
@@ -232,13 +273,16 @@ public class PillarController : MonoBehaviour
     {
         if (scalePillar == null) return;
 
-        bool leftFist  = left  != null && left.GrabStrength  >= fistThreshold;
-        bool rightFist = right != null && right.GrabStrength >= fistThreshold;
+        SmoothedHand smoothLeft = SmoothHand(left);
+        SmoothedHand smoothRight = SmoothHand(right);
+
+        bool leftFist  = smoothLeft.IsValid  && smoothLeft.GrabStrength  >= fistThreshold;
+        bool rightFist = smoothRight.IsValid && smoothRight.GrabStrength >= fistThreshold;
 
         if (!leftFist || !rightFist) { _inScaleGesture = false; return; }
 
         // 수직(Y) 거리 변화로 높이 스케일
-        float vertDist = Mathf.Abs(left.PalmPosition.y - right.PalmPosition.y);
+        float vertDist = Mathf.Abs(smoothLeft.PalmPosition.y - smoothRight.PalmPosition.y);
 
         if (!_inScaleGesture) { _lastHandVertDist = vertDist; _inScaleGesture = true; return; }
 
@@ -266,13 +310,17 @@ public class PillarController : MonoBehaviour
     {
         if (Time.time < _nextHammerTime) return false;
 
-        bool palmDown    = hand.PalmNormal.y < hammerPalmDownThreshold;
-        bool striking    = hand.PalmVelocity.y < -hammerVelocity;
+        SmoothedHand smooth = SmoothHand(hand);
+        if (!smooth.IsValid) return false;
+
+        bool palmDown    = smooth.PalmNormal.y < hammerPalmDownThreshold;
+        bool striking    = smooth.PalmVelocity.y < -hammerVelocity;
         bool edgeTrigger = palmDown && striking && !_wasHammerDown;
         _wasHammerDown   = palmDown && striking;
 
         if (edgeTrigger)
         {
+            PlayHammerFeedback(hand);
             float now = Time.time;
             _hammerHits.Add(now);
             _hammerHits.RemoveAll(t => now - t > hammerTimeWindow);
@@ -291,9 +339,30 @@ public class PillarController : MonoBehaviour
     // PlacePhase: 핀치 그랩 → 드래그 → 스냅
     // ─────────────────────────────────────────────────
 
+    private void PlayHammerFeedback(Hand hand)
+    {
+        if (EffectManager.Instance == null) return;
+
+        SmoothedHand smooth = SmoothHand(hand);
+        Vector3 position = smooth.IsValid
+            ? smooth.PalmPosition
+            : scalePillar != null ? scalePillar.position : transform.position;
+        EffectManager.Instance.PlayHammerEffect(position);
+    }
+
     private void TickPlace(Hand left, Hand right)
     {
         Hand activeHand = ChooseHand(left, right);
+
+        if (Time.time < _placeInputBlockedUntil)
+            return;
+
+        if (_waitingForPlaceRelease)
+        {
+            if (activeHand == null || activeHand.PinchStrength < pinchThreshold * 0.6f)
+                _waitingForPlaceRelease = false;
+            return;
+        }
 
         if (CurrentMode == Mode.Dragging)
         {
@@ -304,7 +373,7 @@ public class PillarController : MonoBehaviour
                 SetMode(Mode.PlacePhase);
                 return;
             }
-            Vector3 pinchPos = PinchPos(activeHand);
+            Vector3 pinchPos = PinchPos(SmoothHand(activeHand));
             if (_draggingIndex >= 0 && pillars[_draggingIndex] != null)
             {
                 pillars[_draggingIndex].position = pinchPos + _dragOffset;
@@ -314,7 +383,7 @@ public class PillarController : MonoBehaviour
         else
         {
             if (activeHand == null || activeHand.PinchStrength < pinchThreshold) return;
-            Vector3 pinchPos = PinchPos(activeHand);
+            Vector3 pinchPos = PinchPos(SmoothHand(activeHand));
             int idx = FindNearestUnplaced(pinchPos);
             if (idx >= 0)
             {
@@ -329,7 +398,7 @@ public class PillarController : MonoBehaviour
     {
         if (left == null) return right;
         if (right == null) return left;
-        return left.PinchStrength >= right.PinchStrength ? left : right;
+        return SmoothHand(left).PinchStrength >= SmoothHand(right).PinchStrength ? left : right;
     }
 
     private int FindNearestUnplaced(Vector3 pinchPos)
@@ -426,8 +495,30 @@ public class PillarController : MonoBehaviour
         foreach (var g in slotGhosts) if (g != null) g.SetSnapping(on);
     }
 
-    private static Vector3 PinchPos(Hand hand) =>
-        (hand.Thumb.TipPosition + hand.Index.TipPosition) * 0.5f;
+    private static Vector3 PinchPos(SmoothedHand hand) =>
+        (hand.ThumbTipPosition + hand.IndexTipPosition) * 0.5f;
+
+    private SmoothedHand SmoothHand(Hand hand)
+    {
+        return handSmoother != null ? handSmoother.SmoothCached(hand) : RawPassthrough(hand);
+    }
+
+    private static SmoothedHand RawPassthrough(Hand hand)
+    {
+        SmoothedHand result = default;
+        if (hand == null) return result;
+        result.IsValid = true;
+        result.IsLeft = hand.IsLeft;
+        result.Confidence = hand.Confidence;
+        result.PalmPosition = hand.PalmPosition;
+        result.PalmNormal = hand.PalmNormal;
+        result.PalmVelocity = hand.PalmVelocity;
+        result.PinchStrength = hand.PinchStrength;
+        result.GrabStrength = hand.GrabStrength;
+        result.ThumbTipPosition = hand.Thumb.TipPosition;
+        result.IndexTipPosition = hand.Index.TipPosition;
+        return result;
+    }
 
     private void SetMode(Mode m)
     {

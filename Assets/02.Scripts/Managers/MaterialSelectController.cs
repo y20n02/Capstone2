@@ -197,6 +197,36 @@ public class MaterialSelectController : MonoBehaviour
         = new Dictionary<string, MaterialOption>();
 
     private int currentCategoryIndex = 0;
+
+    [Header("Phase Filter (한 페이즈에서 한 카테고리만 진행)")]
+    [Tooltip("이 카테고리만 처리하고 즉시 다음 페이즈로. 빈 값이면 모든 카테고리 순차 처리.")]
+    public string singleCategoryFilter = "";
+
+    /// <summary>런타임에 필터 설정. 페이즈 진입 시 onEnter UnityEvent에서 호출.</summary>
+    public void SetSingleCategoryFilter(string categoryName) { singleCategoryFilter = categoryName; }
+
+    [Tooltip("하단 태그 핍/이미지(#민족의나무 등)를 숨김. 임시로 화면에서 안 보이게 하려면 ON.")]
+    public bool hideTagPills = true;
+
+    /// <summary>
+    /// 필터 설정 + 즉시 해당 카테고리로 재초기화. 페이즈 onEnter에서 한 번 호출하면 OnEnable 이후라도 올바른 카테고리로 전환됨.
+    /// </summary>
+    public void InitWithCategoryFilter(string categoryName)
+    {
+        singleCategoryFilter = categoryName;
+        if (categories == null) return;
+        int idx = 0;
+        for (int i = 0; i < categories.Length; i++)
+        {
+            if (categories[i] != null && string.Equals(categories[i].categoryName, categoryName, System.StringComparison.Ordinal))
+            {
+                idx = i; break;
+            }
+        }
+        ResetState();
+        LoadCategory(idx);
+        Debug.Log($"[MaterialSelect] InitWithCategoryFilter('{categoryName}') → 카테고리[{idx}] 로드");
+    }
     private GameObject defaultShowcaseObject;
     private Renderer[] defaultTarget3DRenderers;
     private MeshFilter[] defaultMeshFilters;
@@ -211,7 +241,21 @@ public class MaterialSelectController : MonoBehaviour
         ResetState();
         WireButtons();
         CacheTagPills();
-        LoadCategory(0);
+
+        int startIdx = 0;
+        if (!string.IsNullOrEmpty(singleCategoryFilter) && categories != null)
+        {
+            for (int i = 0; i < categories.Length; i++)
+            {
+                if (categories[i] != null && string.Equals(categories[i].categoryName, singleCategoryFilter, System.StringComparison.Ordinal))
+                {
+                    startIdx = i;
+                    Debug.Log($"[MaterialSelect] singleCategoryFilter='{singleCategoryFilter}' → 카테고리[{i}]만 처리");
+                    break;
+                }
+            }
+        }
+        LoadCategory(startIdx);
         ApplyCategoryIconSprites();
         ApplyWoodOptionLineSprites();
     }
@@ -852,6 +896,16 @@ public class MaterialSelectController : MonoBehaviour
         Selections[cat.categoryName] = cat.options[cat.selectedIndex];
         ApplyMaterialToActualTargets(cat, cat.options[cat.selectedIndex]);
         Debug.Log($"[MaterialSelect] {cat.categoryName} ?좏깮: {cat.options[cat.selectedIndex].optionName}");
+
+        // 필터 모드: 한 카테고리만 처리하고 즉시 다음 페이즈로
+        if (!string.IsNullOrEmpty(singleCategoryFilter))
+        {
+            Debug.Log($"[MaterialSelect] 필터 모드 '{singleCategoryFilter}' 완료 → AdvancePhase");
+            onAllSelectionsComplete?.Invoke();
+            if (ScenarioManager.Instance != null)
+                ScenarioManager.Instance.AdvancePhase();
+            return;
+        }
 
         int nextIndex = currentCategoryIndex + 1;
 
@@ -1725,6 +1779,18 @@ public class MaterialSelectController : MonoBehaviour
     void UpdateTagPills(MaterialCategory category, MaterialOption option)
     {
         CacheTagPills();
+
+        // 임시 숨김 옵션: 모든 핍/태그 그룹 이미지 비활성화 후 종료
+        if (hideTagPills)
+        {
+            HideTagGroupImage();
+            for (int i = 0; i < tagPillRects.Length; i++)
+            {
+                if (tagPillRects[i] != null) tagPillRects[i].gameObject.SetActive(false);
+            }
+            return;
+        }
+
         Sprite tagSprite = GetOptionTagSprite(option?.optionName);
         if (tagSprite != null)
         {
