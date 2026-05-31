@@ -130,15 +130,13 @@ public class PaintManager : Singleton<PaintManager>{
         tex.wrapMode = TextureWrapMode.Clamp;
         tex.filterMode = FilterMode.Bilinear;
 
-        // 네모(사각) 브러쉬 — 속은 꽉 차게(균일), 가장자리만 아주 살짝 부드럽게 (흙손 느낌).
-        const float edge = 0.06f;   // 작을수록 또렷한 네모. grain 없이 균일 채움 → 듬성듬성 방지.
+        Vector2 center = new Vector2((size - 1) * .5f, (size - 1) * .5f);
         for (int y = 0; y < size; y++){
             for (int x = 0; x < size; x++){
-                float nx = x / (size - 1f);
-                float ny = y / (size - 1f);
-                // 가장 가까운 변까지 거리 (0=변, 0.5=중앙) → 사각 마스크
-                float dEdge = Mathf.Min(Mathf.Min(nx, 1f - nx), Mathf.Min(ny, 1f - ny));
-                float alpha = Mathf.SmoothStep(0f, edge, dEdge);   // 변=0 → 안쪽=1 꽉 채움
+                float dist = Vector2.Distance(new Vector2(x, y), center) / (size * .5f);
+                float alpha = 1f - Mathf.SmoothStep(.35f, 1f, dist);
+                float grain = Mathf.PerlinNoise(x * .18f, y * .18f);
+                alpha *= Mathf.Lerp(.65f, 1f, grain);
                 tex.SetPixel(x, y, new Color(1, 1, 1, alpha));
             }
         }
