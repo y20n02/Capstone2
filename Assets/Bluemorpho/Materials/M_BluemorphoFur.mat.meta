@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: ebcbb88d012153b4687a4db75c26da8c
+timeCreated: 1531825833
+licenseType: Store
+NativeFormatImporter:
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 123692
+  packageName: Blue Morpho Butterfly
+  packageVersion: 2019.4.0f1
+  assetPath: Assets/Bluemorpho/Materials/M_BluemorphoFur.mat
+  uploadId: 492980

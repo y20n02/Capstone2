@@ -1,0 +1,19 @@
+fileFormatVersion: 2
+guid: 2cf13af91816dd543bb68afce608f44a
+timeCreated: 1530781048
+licenseType: Store
+MonoImporter:
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 123692
+  packageName: Blue Morpho Butterfly
+  packageVersion: 2019.4.0f1
+  assetPath: Assets/Bluemorpho/Scripts/CameraLookAt.cs
+  uploadId: 492980

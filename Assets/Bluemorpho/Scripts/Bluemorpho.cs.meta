@@ -1,0 +1,19 @@
+fileFormatVersion: 2
+guid: f863de3031411ea46a708662ae03ea7e
+timeCreated: 1531856856
+licenseType: Store
+MonoImporter:
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 123692
+  packageName: Blue Morpho Butterfly
+  packageVersion: 2019.4.0f1
+  assetPath: Assets/Bluemorpho/Scripts/Bluemorpho.cs
+  uploadId: 492980

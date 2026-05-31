@@ -1,0 +1,16 @@
+fileFormatVersion: 2
+guid: 5344f8388fc157447bae3f12cd0d0412
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures: []
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 123692
+  packageName: Blue Morpho Butterfly
+  packageVersion: 2019.4.0f1
+  assetPath: Assets/Bluemorpho/Shaders/AS_twoSidedPBR_UnitySpecular_URP.shader
+  uploadId: 492980

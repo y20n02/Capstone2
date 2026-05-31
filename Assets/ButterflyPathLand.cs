@@ -1,0 +1,197 @@
+using UnityEngine;
+using System.Collections;
+
+public class ButterflyPathLand : MonoBehaviour
+{
+    [Header("Path Settings")]
+    public Transform[] waypoints;
+    public float flySpeed = 2f;
+    public float rotateSpeed = 5f;
+    public float arriveDistance = 0.05f;
+
+    [Header("Animation")]
+    public Animator animator;
+
+    [Header("Landing Effect")]
+    public ParticleSystem glowParticle;
+
+    [Tooltip("Delay after landing before the particle effect starts.")]
+    public float particleDelay = 1.0f;
+
+    [Tooltip("Delay after landing before the butterfly disappears.")]
+    public float butterflyDisappearDelay = 4.0f;
+
+    [Tooltip("Delay after the butterfly disappears before the Nabijang model appears.")]
+    public float nabijangAppearDelay = 0.0f;
+
+    [Header("Nabijang Model")]
+    public GameObject nabijangModel;
+
+    [Header("Butterfly Renderers To Hide")]
+    public Renderer[] butterflyRenderers;
+
+    private int currentIndex = 0;
+    private bool hasLanded = false;
+
+    [Header("Phase Advance")]
+    public bool autoAdvancePhase = true;
+    public float advanceDelayAfterNabijang = 2f;
+
+
+    void Start()
+    {
+        if (animator == null)
+            animator = GetComponent<Animator>();
+
+        if (animator != null)
+        {
+            animator.SetBool("fly", true);
+            animator.SetBool("landing", false);
+            animator.SetBool("eat", false);
+        }
+
+        if (glowParticle != null)
+        {
+            glowParticle.Stop();
+        }
+
+        // Hide the Nabijang model at the start.
+        if (nabijangModel != null)
+        {
+            nabijangModel.SetActive(false);
+        }
+
+        // Show the butterfly at the start.
+        SetButterflyVisible(true);
+    }
+
+    void Update()
+    {
+        if (hasLanded || waypoints == null || waypoints.Length == 0)
+            return;
+
+        Transform target = waypoints[currentIndex];
+
+        Vector3 dir = target.position - transform.position;
+
+        if (dir.sqrMagnitude > 0.0001f)
+        {
+            Quaternion lookRot = Quaternion.LookRotation(dir);
+            transform.rotation = Quaternion.Slerp(
+                transform.rotation,
+                lookRot,
+                rotateSpeed * Time.deltaTime
+            );
+        }
+
+        float currentSpeed = flySpeed;
+
+        // Slow down near the final landing point.
+        if (currentIndex == waypoints.Length - 1)
+        {
+            float distanceToLand = Vector3.Distance(transform.position, target.position);
+
+            if (distanceToLand < 1.0f)
+            {
+                currentSpeed = Mathf.Lerp(0.1f, flySpeed, distanceToLand / 1.0f);
+            }
+        }
+
+        transform.position = Vector3.MoveTowards(
+            transform.position,
+            target.position,
+            currentSpeed * Time.deltaTime
+        );
+
+        if (Vector3.Distance(transform.position, target.position) <= arriveDistance)
+        {
+            if (currentIndex == waypoints.Length - 1)
+            {
+                Land(target);
+            }
+            else
+            {
+                currentIndex++;
+            }
+        }
+    }
+
+    void Land(Transform landPoint)
+    {
+        hasLanded = true;
+
+        transform.position = landPoint.position;
+        transform.rotation = landPoint.rotation;
+
+        if (animator != null)
+        {
+            animator.SetBool("fly", false);
+            animator.SetBool("landing", true);
+        }
+
+        if (glowParticle != null)
+        {
+            StartCoroutine(PlayParticleAfterDelay());
+        }
+
+        StartCoroutine(DisappearButterflyAndShowNabijang());
+    }
+
+    IEnumerator PlayParticleAfterDelay()
+    {
+        yield return new WaitForSeconds(particleDelay);
+
+        if (glowParticle != null)
+        {
+            glowParticle.transform.position = transform.position;
+            glowParticle.Play();
+        }
+    }
+
+    IEnumerator DisappearButterflyAndShowNabijang()
+    {
+        // Wait before hiding the butterfly.
+        yield return new WaitForSeconds(butterflyDisappearDelay);
+
+        // Hide the butterfly.
+        SetButterflyVisible(false);
+
+        // Wait before showing the Nabijang model.
+        yield return new WaitForSeconds(nabijangAppearDelay);
+
+        // Show the Nabijang model.
+        if (nabijangModel != null)
+        {
+            nabijangModel.SetActive(true);
+            Debug.Log("Nabijang model appeared.");
+            if (autoAdvancePhase) StartCoroutine(AdvanceAfterDelay());
+        }
+        else
+        {
+            Debug.LogWarning("Nabijang model is not assigned.");
+        }
+    }
+
+    void SetButterflyVisible(bool visible)
+    {
+        if (butterflyRenderers == null)
+            return;
+
+        foreach (Renderer renderer in butterflyRenderers)
+        {
+            if (renderer != null)
+            {
+                renderer.enabled = visible;
+            }
+        }
+    }
+    IEnumerator AdvanceAfterDelay()
+    {
+        yield return new WaitForSeconds(advanceDelayAfterNabijang);
+        if (ScenarioManager.Instance != null)
+        {
+            Debug.Log("[ButterflyPathLand] Nabijang done -> AdvancePhase");
+            ScenarioManager.Instance.AdvancePhase();
+        }
+    }
+}

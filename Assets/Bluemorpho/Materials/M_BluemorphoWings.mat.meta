@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 08dd48d405854344aac5ac67a4bd843a
+timeCreated: 1531825833
+licenseType: Store
+NativeFormatImporter:
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 123692
+  packageName: Blue Morpho Butterfly
+  packageVersion: 2019.4.0f1
+  assetPath: Assets/Bluemorpho/Materials/M_BluemorphoWings.mat
+  uploadId: 492980
