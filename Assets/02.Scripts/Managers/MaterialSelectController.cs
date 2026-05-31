@@ -888,10 +888,16 @@ public class MaterialSelectController : MonoBehaviour
         return null;
     }
 
-    void OnNextPressed()
+    // public: 버튼 onClick(인스펙터/영속 리스너)에서 직접 연결 가능하게.
+    // (목재/수막새처럼 페이즈별 '다음' 버튼이 따로일 때, 각 버튼 onClick → 이 메서드로 연결)
+    public void OnNextPressed()
     {
         var cat = categories[currentCategoryIndex];
-        if (cat.selectedIndex < 0) return;
+        if (cat.selectedIndex < 0)
+        {
+            Debug.Log("[MaterialSelect] OnNextPressed 무시 — 아직 옵션 미선택(selectedIndex<0)");
+            return;
+        }
 
         Selections[cat.categoryName] = cat.options[cat.selectedIndex];
         ApplyMaterialToActualTargets(cat, cat.options[cat.selectedIndex]);

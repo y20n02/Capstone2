@@ -34,6 +34,10 @@ public class BracketHammerStartController : MonoBehaviour
     public float tapCooldown = 0.55f;
     public float tapInsertDuration = 0.18f;
     public float tapBounceAmount = 0.12f;
+    [Tooltip("타격 진행도(0~1) → 삽입 깊이(0~1) 매핑. Linear(직선)이면 매 타격 같은 양으로 들어감(기본·권장). " +
+             "비어 있어도 Linear로 처리. EaseOut 곡선을 넣으면 처음 푹/나중 찔끔(기존 동작), " +
+             "EaseIn으로 넣으면 처음 찔끔/끝에 쾅 박히는 느낌.")]
+    public AnimationCurve tapInsertCurve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
     [Range(0f, 1f)] public float activePinchThreshold = 0.65f;
     [Range(0f, 1f)] public float activeGrabThreshold = 0.55f;
     [Tooltip("OFF면 손이 어떤 상태든 swing만 감지하면 tap 인정. ON이면 pinch/grab 잡고 swing해야 함.")]
@@ -233,7 +237,7 @@ public class BracketHammerStartController : MonoBehaviour
         Transform target = _targets[index];
         if (target == null) return;
 
-        float eased = 1f - Mathf.Pow(1f - Mathf.Clamp01(progress), 3f);
+        float eased = EvalInsert(progress);
         target.position = GetLeadPosition(index, eased, 0f);
         target.rotation = _finalRotations[index];
         target.localScale = _baseScales[index];
@@ -245,6 +249,15 @@ public class BracketHammerStartController : MonoBehaviour
         Vector3 start = _finalPositions[index] + insertStartOffset;
         Vector3 basePosition = Vector3.LerpUnclamped(start, _finalPositions[index], easedProgress);
         return basePosition + Vector3.down * bounceDown;
+    }
+
+    /// <summary>타격 진행도(0~1)를 삽입 깊이(0~1)로 변환. tapInsertCurve가 비면 Linear(매 타격 동일).</summary>
+    private float EvalInsert(float progress)
+    {
+        progress = Mathf.Clamp01(progress);
+        return (tapInsertCurve != null && tapInsertCurve.length > 1)
+            ? tapInsertCurve.Evaluate(progress)
+            : progress;
     }
 
     private IEnumerator AnimateLeadTap(float fromProgress, float toProgress)
@@ -263,7 +276,7 @@ public class BracketHammerStartController : MonoBehaviour
             float t = Mathf.Clamp01(elapsed / duration);
             float smooth = Mathf.SmoothStep(0f, 1f, t);
             float p = Mathf.Lerp(fromProgress, toProgress, smooth);
-            float eased = 1f - Mathf.Pow(1f - Mathf.Clamp01(p), 3f);
+            float eased = EvalInsert(p);
             float bounce = Mathf.Sin(t * Mathf.PI) * tapBounceAmount;
 
             target.position = GetLeadPosition(index, eased, bounce);

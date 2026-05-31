@@ -63,6 +63,12 @@ namespace Hanok.Interaction
         /// </summary>
         public void ToggleHammerMode()
         {
+            // NOTE: 컨트롤러가 비활성(망치 페이즈 아님)이어도 손 버튼 UnityEvent는 이 메서드를 호출함.
+            // 의도적으로 막지 않음 → 어느 페이즈서나 버튼을 누르면 망치가 토글됨(테스트/운영 편의).
+            // 페이즈 제한이 필요하면 손 버튼(Attachment Hand Menu) 자체를 ScenarioManager로
+            // 켜고 끄는 방식으로 분리할 것. (FlashDisabledColor의 Invoke만 아래서 국소 가드)
+            if (logTransitions) Debug.Log("[HammerModeController] ToggleHammerMode() 호출됨");
+
             // 가드 활성 + 조건 미달 + 현재 OFF 상태 → 켤 수 없음. (이미 ON이면 끄는 건 허용)
             if (useToggleGuard && !canToggle && !IsHammerMode)
             {
@@ -88,6 +94,7 @@ namespace Hanok.Interaction
         {
             if (toggleButtonImage == null) return;
             toggleButtonImage.color = disabledColor;
+            if (!isActiveAndEnabled) return;   // Invoke는 활성 GameObject에서만 가능 — 비활성 시 예외 방지.
             CancelInvoke(nameof(RestoreColor));
             Invoke(nameof(RestoreColor), 0.3f);
         }

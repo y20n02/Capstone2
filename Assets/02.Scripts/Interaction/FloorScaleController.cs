@@ -144,6 +144,38 @@ public class FloorScaleController : MonoBehaviour
     [Tooltip("연결되면 매 프레임 IsInLockRange 값을 hammerModeController.canToggle에 set. 와이어 빨간색이면 토글 거부.")]
     public HammerModeController hammerModeController;
 
+    [Header("── 기단 단(Tier) 모드 ──")]
+    [Tooltip("ON: 넓이 스케일 대신, 양손 핀치+상하로 석축 단을 한 단씩 쌓는 높이 방식. 활성 기단(floorTarget)은 항상 맨 위 고정, 단은 아래로 추가됨.")]
+    public bool tierMode = true;
+    [Tooltip("아래로 추가될 단들 (위→아래 순서). 예: [기단 (1), 기단 (2)]. 활성 기단(맨 위, floorTarget)은 여기 넣지 말 것.")]
+    public Transform[] tierObjects;
+    [Tooltip("기단 잡은 뒤 양손을 이만큼(m) 위로 끌어올릴 때마다 한 단씩 쌓임(내리면 한 단 제거). 작을수록 민감. 데스크탑 Leap이면 0.03~0.06 권장.")]
+    public float tierStepDistance = 0.05f;
+    [Tooltip("기단을 '잡았다'고 인정할 최소 PinchStrength (양손 모두).")]
+    [Range(0f, 1f)] public float tierPinchThreshold = 0.6f;
+    [Tooltip("기단을 잡았을 때(양손 핀치) 살짝 입힐 하이라이트 색.")]
+    public Color grabTintColor = new Color(1f, 0.92f, 0.7f, 1f);
+    [Tooltip("잡았을 때 색 변화 강도 (0=변화없음, 1=완전 그 색). '살짝'이면 0.2~0.3.")]
+    [Range(0f, 1f)] public float grabTintStrength = 0.25f;
+    [Tooltip("빌드 중 위로 쌓이는 '기단 복제본'의 노란색.")]
+    public Color tierCopyColor = new Color(1f, 0.85f, 0.3f, 1f);
+    [Range(0f, 1f)] [Tooltip("복제본이 노란색으로 물드는 강도 (1=완전 노랑).")]
+    public float tierCopyTintStrength = 0.6f;
+    [Tooltip("복제본 한 개가 위로 쌓일 때 올라가는 Y 간격(world). 기단 한 단 높이(≈8.2)와 맞추면 됨.")]
+    public float tierCopyUpSpacing = 8.2f;
+    [Tooltip("망치 확정을 허용할 최소 단수. 1=어느 단에서도 확정. 예 3이면 3단까지 올려야 확정 가능.")]
+    public int requiredTier = 1;
+    [System.Serializable] public class TierEvent : UnityEngine.Events.UnityEvent<int> { }
+    [Tooltip("단수가 바뀔 때 발화 (int=새 단수). 먼지 파티클·석재 효과음·설명 UI 연결.")]
+    public TierEvent onTierChanged;
+
+    [Header("── 기단 단수 → Nature(지면/물) Y 연동 ──")]
+    [Tooltip("기단 단수가 오르면 Y가 내려갈 환경 루트 (예: Nature). 비우면 연동 안 함.")]
+    public Transform natureRoot;
+    [Tooltip("단 1개당 natureRoot가 내려갈 Y량(world). 기단 한 단 높이와 맞추면 됨(≈8.2). 음수면 반대 방향. " +
+             "쌓는 동안 Nature는 꺼져 있고, 확정 시 이 값×(단수-1)만큼 내린 위치로 켜짐.")]
+    public float natureYDropPerTier = 8.2f;
+
     [Header("── 디버그 ──")]
     public bool logTransitions = true;
 
@@ -154,6 +186,16 @@ public class FloorScaleController : MonoBehaviour
     private bool _twoHandPinching;
     private float _pinchStartHandDist;
     private Vector3 _pinchStartScale;
+
+    // 기단 단(Tier) 모드 런타임
+    private int   _currentTier = 1;
+    private bool  _tierPinching;
+    private bool  _tierTinted;
+    private float _tierStartAvgY;
+    private float _nextTierLogTime;
+    private float _natureBaseY;
+    private bool  _natureCaptured;
+    private readonly System.Collections.Generic.List<GameObject> _tierCopies = new System.Collections.Generic.List<GameObject>();
 
     private bool _locked;
 
@@ -197,6 +239,11 @@ public class FloorScaleController : MonoBehaviour
     {
         if (leapProvider == null) leapProvider = FindAnyObjectByType<LeapProvider>();
         if (handSmoother == null) handSmoother = HandSmoother.GetOrCreate();
+        if (natureRoot != null && !_natureCaptured)
+        {
+            _natureBaseY = natureRoot.position.y;   // 1단 기준 Y (씬 authored)
+            _natureCaptured = true;
+        }
     }
 
     private void OnEnable()
@@ -209,14 +256,27 @@ public class FloorScaleController : MonoBehaviour
         _hammerHits.Clear();
         _meshOriginCached = false;
 
-        if (floorTarget != null) floorTarget.localScale = startScale;
-
-        // 메시 로컬 중심 + 시각 시작 위치 캐싱 (현재 스케일 적용 상태에서 역산해 1배 위치 추정)
-        CacheMeshVisualOrigin();
-        // 시작 직후 피벗 보정 — startScale로 작아진 메시가 시각적으로 정상 위치에 오도록
-        ApplyPivotCompensation();
-
-        BuildWireframe();
+        if (tierMode)
+        {
+            // 단 모드: 기단 스케일/와이어프레임 사용 안 함. 활성 기단(맨 위)은 그대로 두고 1단으로 시작.
+            _tierPinching = false;
+            _tierTinted = false;
+            _currentTier = 1;
+            ClearTierCopies();
+            if (tierObjects != null)
+                foreach (var t in tierObjects) if (t != null) t.gameObject.SetActive(false);  // 아래쪽 실제 단 OFF (확정 전)
+            ApplyTier(1, silent: true);   // 복제본 0개 = 1단
+            HideNature();   // 쌓는 동안 Nature(물/지면) 숨김 — 확정 시 단수에 맞춰 다시 켬.
+        }
+        else
+        {
+            if (floorTarget != null) floorTarget.localScale = startScale;
+            // 메시 로컬 중심 + 시각 시작 위치 캐싱 (현재 스케일 적용 상태에서 역산해 1배 위치 추정)
+            CacheMeshVisualOrigin();
+            // 시작 직후 피벗 보정 — startScale로 작아진 메시가 시각적으로 정상 위치에 오도록
+            ApplyPivotCompensation();
+            BuildWireframe();
+        }
         CacheFloorMats();
         CollectChusok();
         if (hideChusokOnEnable) SetChusokActive(false);
@@ -233,6 +293,11 @@ public class FloorScaleController : MonoBehaviour
             _wireRenderer = null;
         }
         RestoreFloorColor();
+        ClearTierCopies();   // 위로 쌓던 노란 복제본 정리
+
+        // 안전: 단 모드에서 Nature가 꺼진 채 페이즈를 떠나면 현재 단수로 다시 켜둠 (영구히 꺼지는 것 방지).
+        if (tierMode && natureRoot != null && !natureRoot.gameObject.activeSelf)
+            RevealNatureAtCurrentTier();
     }
 
     private void Update()
@@ -251,10 +316,186 @@ public class FloorScaleController : MonoBehaviour
             else right = h;
         }
 
-        TickPinchScale(left, right);
-        UpdateProximityColor();
-        TickHammer(left, right);
-        SyncWireframePosition();
+        if (tierMode)
+        {
+            // 망치 모드 ON이면 단 조절 멈춤 (망치질 중 손 잡혀 단수 튀는 것 방지). TickHammer(3타 확정)는 계속.
+            bool hammerOn = hammerModeController != null && hammerModeController.IsHammerMode;
+            if (hammerOn) ReleaseTierGrab();
+            else TickTierRaise(left, right);
+            TickHammer(left, right);
+        }
+        else
+        {
+            TickPinchScale(left, right);
+            UpdateProximityColor();
+            TickHammer(left, right);
+            SyncWireframePosition();
+        }
+    }
+
+    // ─────────────────────────────────────────────────
+    // 기단 단(Tier) 모드 — 양손 핀치 + 상하 이동 → 석축 단 쌓기
+    // ─────────────────────────────────────────────────
+
+    private void TickTierRaise(Hand left, Hand right)
+    {
+        // ── 디버그: 0.4초마다 손/핀치/끌어올린 양 출력 (logTransitions ON일 때) ──
+        if (logTransitions && Time.time >= _nextTierLogTime)
+        {
+            _nextTierLogTime = Time.time + 0.4f;
+            float lp = left  != null ? SmoothHand(left).PinchStrength  : -1f;
+            float rp = right != null ? SmoothHand(right).PinchStrength : -1f;
+            string deltaStr = "-";
+            if (_tierPinching && left != null && right != null)
+                deltaStr = ((SmoothHand(left).PalmPosition.y + SmoothHand(right).PalmPosition.y) * 0.5f - _tierStartAvgY).ToString("F3");
+            Debug.Log($"[Tier] L핀치={lp:F2} R핀치={rp:F2} (잡기≥{tierPinchThreshold:F2}) | 잡음={_tierPinching} 끌어올림={deltaStr}m (한단={tierStepDistance:F2}m) 현재={_currentTier}단");
+        }
+
+        if (left == null || right == null) { ReleaseTierGrab(); return; }
+
+        SmoothedHand sl = SmoothHand(left);
+        SmoothedHand sr = SmoothHand(right);
+        if (!sl.IsValid || !sr.IsValid) { ReleaseTierGrab(); return; }
+
+        // 양손 모두 핀치 = 기단을 '잡은' 상태.
+        bool bothPinch = sl.PinchStrength >= tierPinchThreshold && sr.PinchStrength >= tierPinchThreshold;
+        if (!bothPinch) { ReleaseTierGrab(); return; }
+
+        float avgY = (sl.PalmPosition.y + sr.PalmPosition.y) * 0.5f;
+
+        if (!_tierPinching)
+        {
+            // 막 잡은 순간 — 기준 Y 기록 + 기단 살짝 하이라이트.
+            _tierPinching = true;
+            _tierStartAvgY = avgY;
+            if (!_tierTinted) { ApplyGrabTint(); _tierTinted = true; }
+            if (logTransitions) Debug.Log("[Tier] ✊ 기단 잡음 — 위로 끌어올리면 한 단씩 쌓임 (내리면 빠짐)");
+            return;
+        }
+
+        // 잡은 뒤 끌어올린/내린 양. 한 단 거리 넘을 때마다 한 단씩 쌓기/빼기 (기준 리셋).
+        float delta = avgY - _tierStartAvgY;
+        int maxTier = (tierObjects != null ? tierObjects.Length : 0) + 1;
+
+        if (delta >= tierStepDistance && _currentTier < maxTier)
+        {
+            ApplyTier(_currentTier + 1, silent: false);
+            _tierStartAvgY = avgY;
+        }
+        else if (delta <= -tierStepDistance && _currentTier > 1)
+        {
+            ApplyTier(_currentTier - 1, silent: false);
+            _tierStartAvgY = avgY;
+        }
+    }
+
+    /// <summary>단수 적용 — 추가 단(tierObjects) 활성/비활성. 활성 기단(맨 위)은 건드리지 않음.</summary>
+    private void ApplyTier(int tier, bool silent)
+    {
+        int maxTier = (tierObjects != null ? tierObjects.Length : 0) + 1;
+        tier = Mathf.Clamp(tier, 1, maxTier);
+        _currentTier = tier;
+
+        // 빌드 중엔 '위로 쌓이는 노란 복제본'으로 미리보기. (실제 아래쪽 단은 확정 시 CommitTiersDownward에서 배치)
+        UpdateTierCopies(tier);
+
+        if (!silent)
+        {
+            if (logTransitions) Debug.Log($"[FloorScaleController] 기단 {tier}단 (복제본 {tier - 1}개 위로 쌓임)");
+            onTierChanged?.Invoke(tier);   // 먼지 파티클 · 석재 효과음 · 설명 UI 훅
+        }
+    }
+
+    /// <summary>빌드 미리보기 — (tier-1)개의 노란 기단 복제본을 위로 쌓는다(테트리스).</summary>
+    private void UpdateTierCopies(int tier)
+    {
+        if (floorTarget == null) return;
+        int want = Mathf.Max(0, tier - 1);
+
+        // 초과분 제거
+        while (_tierCopies.Count > want)
+        {
+            int last = _tierCopies.Count - 1;
+            if (_tierCopies[last] != null)
+            {
+                if (Application.isPlaying) Destroy(_tierCopies[last]);
+                else DestroyImmediate(_tierCopies[last]);
+            }
+            _tierCopies.RemoveAt(last);
+        }
+        // 부족분 추가 — 활성 기단 위로 한 칸씩 쌓기
+        while (_tierCopies.Count < want)
+        {
+            int idx = _tierCopies.Count; // 0,1,...
+            GameObject copy = Instantiate(floorTarget.gameObject, floorTarget.parent);
+            copy.name = "기단_복제_" + (idx + 1);
+            copy.transform.rotation = floorTarget.rotation;
+            copy.transform.localScale = floorTarget.localScale;
+            copy.transform.position = floorTarget.position + Vector3.up * (tierCopyUpSpacing * (idx + 1));
+            TintCopyYellow(copy);
+            copy.SetActive(true);
+            _tierCopies.Add(copy);
+        }
+    }
+
+    private void TintCopyYellow(GameObject go)
+    {
+        foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+        {
+            if (r is LineRenderer) continue;
+            Material[] mats = r.materials;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                Material m = mats[i];
+                if (m == null) continue;
+                string prop = m.HasProperty("_BaseColor") ? "_BaseColor" : (m.HasProperty("_Color") ? "_Color" : null);
+                if (prop == null) continue;
+                m.SetColor(prop, Color.Lerp(m.GetColor(prop), tierCopyColor, tierCopyTintStrength));
+            }
+        }
+    }
+
+    private void ClearTierCopies()
+    {
+        for (int i = 0; i < _tierCopies.Count; i++)
+        {
+            if (_tierCopies[i] == null) continue;
+            if (Application.isPlaying) Destroy(_tierCopies[i]);
+            else DestroyImmediate(_tierCopies[i]);
+        }
+        _tierCopies.Clear();
+    }
+
+    /// <summary>확정 — 위로 쌓던 노란 복제본 제거하고, 미리 세팅된 아래쪽 실제 단(기단(1)/(2))을 단수만큼 켠다.</summary>
+    private void CommitTiersDownward()
+    {
+        ClearTierCopies();
+        if (tierObjects != null)
+        {
+            for (int i = 0; i < tierObjects.Length; i++)
+            {
+                bool on = _currentTier >= (i + 2);   // [0]=2단, [1]=3단
+                if (tierObjects[i] != null) tierObjects[i].gameObject.SetActive(on);
+            }
+        }
+        if (logTransitions) Debug.Log($"[FloorScaleController] 확정 — 아래쪽 {_currentTier}단 배치 (복제본 제거)");
+    }
+
+    private void HideNature()
+    {
+        if (natureRoot != null) natureRoot.gameObject.SetActive(false);
+    }
+
+    /// <summary>확정 시 호출 — Nature를 현재 단수에 맞는 Y로 옮긴 뒤 다시 켠다.</summary>
+    private void RevealNatureAtCurrentTier()
+    {
+        if (natureRoot == null) return;
+        if (!_natureCaptured) { _natureBaseY = natureRoot.position.y; _natureCaptured = true; }
+        Vector3 p = natureRoot.position;
+        p.y = _natureBaseY - (_currentTier - 1) * natureYDropPerTier;
+        natureRoot.position = p;
+        natureRoot.gameObject.SetActive(true);
+        if (logTransitions) Debug.Log($"[FloorScaleController] Nature 켜짐 (Y={p.y:F1}, {_currentTier}단)");
     }
 
     // ─────────────────────────────────────────────────
@@ -263,6 +504,14 @@ public class FloorScaleController : MonoBehaviour
 
     private void TickPinchScale(Hand left, Hand right)
     {
+        // 망치 모드 ON이면 크기조절(양손 핀치 줌) 비활성 — 망치질 중 두 손이 잡혀 기단 크기가
+        // 갑자기 튀는 것 방지. (망치 3타 확정 TickHammer는 Update에서 계속 동작.)
+        if (hammerModeController != null && hammerModeController.IsHammerMode)
+        {
+            _twoHandPinching = false;
+            return;
+        }
+
         if (left == null || right == null)
         {
             _twoHandPinching = false;
@@ -419,6 +668,9 @@ public class FloorScaleController : MonoBehaviour
     /// <summary>현재 floorTarget.localScale이 targetScale의 ±lockTolerance 범위 안인지.</summary>
     private bool IsInLockRange()
     {
+        if (tierMode)
+            return _currentTier >= Mathf.Max(1, requiredTier);   // 최소 단수 충족 시에만 망치 확정 허용
+
         if (floorTarget == null) return false;
         float ratio = floorTarget.localScale.x / Mathf.Max(targetScale.x, 0.001f);
         return Mathf.Abs(ratio - 1f) <= lockTolerance;
@@ -528,33 +780,43 @@ public class FloorScaleController : MonoBehaviour
         // 연출 시작 시점에 발화 — 망치 모드 자동 OFF 등 후처리 훅.
         if (onSlamStart != null) onSlamStart.Invoke();
 
+        // tier 모드: 확정 시 위로 쌓던 노란 복제본 제거 → 아래쪽 실제 단 배치 → Nature 단수 맞춰 켜기.
+        if (tierMode)
+        {
+            CommitTiersDownward();
+            RevealNatureAtCurrentTier();
+        }
+
         // 1) 사용자가 양손으로 조절해 둔 현재 크기를 그대로 확정한다.
         ApplyPivotCompensation();
 
-        // 2) Slam (살짝 꺼졌다 복귀)
-        Vector3 startPos = floorTarget.position;
-        Vector3 sinkPos = startPos + Vector3.down * slamSinkAmount;
-        float e = 0f;
-        float sinkT = slamDuration * 0.30f;
-        while (e < sinkT)
+        // 2) Slam (살짝 꺼졌다 복귀) — tier 모드에선 기단(=건물)이 움직이면 안 되므로 스킵.
+        if (!tierMode)
         {
-            e += Time.deltaTime;
-            floorTarget.position = Vector3.Lerp(startPos, sinkPos,
-                EaseOutCubic(Mathf.Clamp01(e / sinkT)));
-            yield return null;
-        }
-        if (slamFX != null) Instantiate(slamFX, floorTarget.position, Quaternion.identity);
+            Vector3 startPos = floorTarget.position;
+            Vector3 sinkPos = startPos + Vector3.down * slamSinkAmount;
+            float e = 0f;
+            float sinkT = slamDuration * 0.30f;
+            while (e < sinkT)
+            {
+                e += Time.deltaTime;
+                floorTarget.position = Vector3.Lerp(startPos, sinkPos,
+                    EaseOutCubic(Mathf.Clamp01(e / sinkT)));
+                yield return null;
+            }
+            if (slamFX != null) Instantiate(slamFX, floorTarget.position, Quaternion.identity);
 
-        e = 0f;
-        float riseT = slamDuration * 0.70f;
-        while (e < riseT)
-        {
-            e += Time.deltaTime;
-            floorTarget.position = Vector3.Lerp(sinkPos, startPos,
-                EaseOutCubic(Mathf.Clamp01(e / riseT)));
-            yield return null;
+            e = 0f;
+            float riseT = slamDuration * 0.70f;
+            while (e < riseT)
+            {
+                e += Time.deltaTime;
+                floorTarget.position = Vector3.Lerp(sinkPos, startPos,
+                    EaseOutCubic(Mathf.Clamp01(e / riseT)));
+                yield return null;
+            }
+            floorTarget.position = startPos;
         }
-        floorTarget.position = startPos;
 
         // 3) 와이어프레임 페이드아웃
         if (_wireRenderer != null)
@@ -847,6 +1109,24 @@ public class FloorScaleController : MonoBehaviour
             if (_floorMats[i] == null) continue;
             _floorMats[i].SetColor(_floorColorProps[i], _floorOrigColors[i]);
         }
+    }
+
+    /// <summary>기단 잡았을 때 — 원래 색에서 grabTintColor 쪽으로 살짝 블렌드.</summary>
+    private void ApplyGrabTint()
+    {
+        for (int i = 0; i < _floorMats.Count; i++)
+        {
+            if (_floorMats[i] == null) continue;
+            Color tinted = Color.Lerp(_floorOrigColors[i], grabTintColor, grabTintStrength);
+            _floorMats[i].SetColor(_floorColorProps[i], tinted);
+        }
+    }
+
+    /// <summary>기단 잡기 해제 — 핀치 플래그 내리고 하이라이트 복원.</summary>
+    private void ReleaseTierGrab()
+    {
+        _tierPinching = false;
+        if (_tierTinted) { RestoreFloorColor(); _tierTinted = false; }
     }
 
     // ─────────────────────────────────────────────────

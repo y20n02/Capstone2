@@ -124,6 +124,14 @@ public class PillarPhaseController : MonoBehaviour
     [Tooltip("기둥이 주초에 꽂힌(스냅 완료) 직후 발화.")]
     public UnityEvent onPillarPlaced;
 
+    [Header("── 길이 복원 (망치 확정 후) ──")]
+    [Tooltip("ON: 양손으로 조절한 기둥 길이를 망치 3타 확정 후 원래(씬에 세팅된) 길이로 은근슬쩍 되돌림. " +
+             "보아지 결합이 원래 길이 기준이라 사용. 복원된 길이가 모든 기둥에 적용됨.")]
+    public bool revertToOriginalLengthOnLock = true;
+    [Tooltip("원래 길이로 되돌아가는 시간(초). 짧을수록 빠르게(덜 은근), 길수록 부드럽게. " +
+             "placeInputDelayAfterHammer 보다 작게 두면 잡기 전에 복원 완료.")]
+    public float revertDuration = 0.5f;
+
     // ── 내부 상태 ─────────────────────────────────────────────────
     private enum Phase { Init, ScalePhase, PlacePhase, Dragging, Placed, Cascading, Done }
     private Phase _phase = Phase.Init;
@@ -152,6 +160,10 @@ public class PillarPhaseController : MonoBehaviour
     private bool  _twoHandTracking;
     private float _twoHandStartDist;
     private float _twoHandStartScaleY;
+
+    // 원래(씬 세팅) 첫 기둥 길이 — 망치 확정 후 복원용 (최초 진입 시 1회 캡처).
+    private float _originalFirstScaleY = 1f;
+    private bool  _originalScaleCaptured;
 
     // 망치 감지
     private bool  _wasHammerDownL;
@@ -226,6 +238,13 @@ public class PillarPhaseController : MonoBehaviour
         // 첫 기둥 설정
         if (firstPillar == null) firstPillar = _pillars[0];
         if (targetStone == null && stoneGroup.childCount > 0) targetStone = stoneGroup.GetChild(0);
+
+        // 원래(씬 세팅) 기둥 길이 1회 캡처 — 사용자가 조절하기 전 값. (이후엔 덮어쓰지 않음)
+        if (!_originalScaleCaptured && firstPillar != null)
+        {
+            _originalFirstScaleY = firstPillar.localScale.y;
+            _originalScaleCaptured = true;
+        }
 
         // 주초 렌더러 수집
         if (targetStone != null)
@@ -392,8 +411,37 @@ public class PillarPhaseController : MonoBehaviour
         if (onScaleLocked != null) onScaleLocked.Invoke();
         Debug.Log($"[PillarPhase] 스케일 고정! Y={firstPillar.localScale.y:F2} → PlacePhase (핀치로 잡아 주초에 배치)");
 
+        // 조절한 길이를 원래(씬 세팅) 길이로 은근슬쩍 복원 — 보아지 결합이 원래 길이 기준이라.
+        // 이후 PlaceBurstAndCascade의 confirmedScaleY가 이 복원된 값을 읽어 모든 기둥에 적용됨.
+        if (revertToOriginalLengthOnLock)
+            StartCoroutine(RevertFirstPillarLength());
+
         if (_glowRoutine != null) StopCoroutine(_glowRoutine);
         _glowRoutine = StartCoroutine(StoneGlowRoutine());
+    }
+
+    /// <summary>망치 확정 후 첫 기둥 길이를 원래(씬 세팅) 길이로 부드럽게 복원.</summary>
+    IEnumerator RevertFirstPillarLength()
+    {
+        if (firstPillar == null) yield break;
+        float fromY = firstPillar.localScale.y;
+        float toY   = _originalFirstScaleY;
+        if (Mathf.Approximately(fromY, toY)) yield break;
+
+        float dur = Mathf.Max(0.01f, revertDuration);
+        float t = 0f;
+        while (t < dur)
+        {
+            t += Time.deltaTime;
+            Vector3 s = firstPillar.localScale;
+            s.y = Mathf.SmoothStep(fromY, toY, t / dur);   // 이징된 보간 (은근슬쩍)
+            firstPillar.localScale = s;
+            yield return null;
+        }
+        Vector3 sf = firstPillar.localScale;
+        sf.y = toY;
+        firstPillar.localScale = sf;
+        Debug.Log($"[PillarPhase] 기둥 길이 원래값으로 복원: Y {fromY:F2} → {toY:F2}");
     }
 
     // ── PlacePhase: 핀치 그랩 → 드래그 → 스냅 ───────────────────
@@ -551,6 +599,14 @@ public class PillarPhaseController : MonoBehaviour
 
     void HandleTwoHandScale(Hand left, Hand right)
     {
+        // 망치 모드 ON이면 높이 조절 비활성 — 망치질 중 두 손이 잡혀 기둥 높이가 튀는 것 방지.
+        // (망치 3타 확정 TickHammer는 Update에서 계속 동작.)
+        if (hammerModeController != null && hammerModeController.IsHammerMode)
+        {
+            _twoHandTracking = false;
+            return;
+        }
+
         if (left == null || right == null || firstPillar == null)
         {
             _twoHandTracking = false;
