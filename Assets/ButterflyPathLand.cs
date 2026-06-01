@@ -190,6 +190,13 @@ public class ButterflyPathLand : MonoBehaviour
         yield return new WaitForSeconds(advanceDelayAfterNabijang);
         if (ScenarioManager.Instance != null)
         {
+            // 현재 페이즈가 Nabijang일 때만 진행 — 다른 페이즈(기단 등) 중 나비 연출이
+            // 끝나면서 엉뚱하게 페이즈를 건너뛰는 것 방지.
+            if (ScenarioManager.Instance.CurrentPhase != ScenarioManager.ScenarioPhase.Nabijang)
+            {
+                Debug.Log($"[ButterflyPathLand] 현재 페이즈가 Nabijang이 아님 ({ScenarioManager.Instance.CurrentPhase}) → AdvancePhase 취소");
+                yield break;
+            }
             Debug.Log("[ButterflyPathLand] Nabijang done -> AdvancePhase");
             ScenarioManager.Instance.AdvancePhase();
         }

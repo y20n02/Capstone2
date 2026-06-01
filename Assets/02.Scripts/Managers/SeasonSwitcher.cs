@@ -4,21 +4,20 @@ using UnityEngine;
 using UnityEngine.Events;
 
 /// <summary>
-/// 차경 계절 전환 관리자.
+/// 차경 계절 전환 관리자 (그림 선택형).
 ///
-/// 각 계절(봄/여름/가을/겨울)에 대응하는 그룹 GameObject들을 등록해두고,
-/// ActivateSeason()이 호출되면 해당 계절 그룹만 켜고 나머지 계절은 모두 끈다.
+/// 흐름:
+///   1. 시작 시 4계절 그림(PaintingFrame)을 모두 깨워(BeginFadeIn → AwaitingGrab) 동시에 띄운다.
+///      계절 그룹은 전부 끈다.
+///   2. 사용자가 그림 하나를 잡아 창틀에 스냅하면(onSnapped):
+///        - 그 그림에 매핑된 계절 그룹만 켜고 나머지 계절은 전부 끈다.
+///        - 나머지 3개 그림은 숨긴다(BeginFadeOut).
 ///
-/// 사용 흐름:
-///   1. Inspector의 seasons 배열에 계절별 그룹 등록 (예: Summer → "summer" 그룹)
-///      - 아직 소스가 없는 계절(봄/가을/겨울)은 objects를 비워두면 됨. 나중에 그림+그룹 받으면 채우기만 하면 동작.
-///   2. 그림(PaintingFrame)의 onSnapped 이벤트에:
-///        - 파라미터 있는 ActivateSeason(Season) 직접 연결, 또는
-///        - 파라미터 없는 ActivateSummer()/ActivateSpring()/ActivateFall()/ActivateWinter() 연결
-///   3. 씬 시작 시 defaultSeason만 켜짐 (applyDefaultOnStart=true).
-///
-/// 그림마다 계절이 다르므로, 그림 액자별로 onSnapped에 해당 계절 메서드를 연결하면
-/// "여름 그림 놓으면 여름, 가을 그림 놓으면 가을" 이 자동으로 동작한다.
+/// Inspector 설정:
+///   - entries 에 (계절, 그림 PaintingFrame, 계절 그룹 GameObject들) 한 줄씩 등록.
+///   - 그림(PaintingFrame)의 snapTarget/카메라 등은 기존대로 그림에 세팅돼 있으면 됨.
+///   - 이 매니저가 onSnapped 리스너를 런타임에 자동 등록하므로,
+///     인스펙터에서 onSnapped 에 수동 연결할 필요 없음.
 /// </summary>
 public class SeasonSwitcher : MonoBehaviour
 {
@@ -31,52 +30,311 @@ public class SeasonSwitcher : MonoBehaviour
     }
 
     [Serializable]
-    public class SeasonGroup
+    public class SeasonEntry
     {
         [Tooltip("이 항목이 나타내는 계절")]
         public Season season;
 
-        [Tooltip("이 계절에서 켤 그룹 오브젝트들 (예: summer 그룹 루트). 비워두면 아직 미구현 계절로 간주.")]
-        public GameObject[] objects;
+        [Tooltip("이 계절의 그림 액자 (PaintingFrame). 비워두면 그림 없는 계절로 간주.")]
+        public PaintingFrame painting;
+
+        [Tooltip("이 계절에서 켤 그룹 오브젝트들 (예: summer 그룹 루트). 비워두면 미구현 계절.")]
+        public GameObject[] groupObjects;
+
+        [Tooltip("스냅 후 순차로 등장시킬 풍경 오브젝트들 (그 계절 그룹 안의 나무/건물 등). " +
+                 "비워두면 그룹 활성화만 하고 reveal 연출은 생략.")]
+        public GameObject[] revealTargets;
     }
 
-    [Header("계절별 그룹")]
-    [Tooltip("계절 ↔ 켤 오브젝트 매핑. 같은 계절을 여러 줄에 나눠 넣어도 됨.")]
-    public SeasonGroup[] seasons;
+    [Header("계절 항목 (계절 ↔ 그림 ↔ 그룹)")]
+    public SeasonEntry[] entries;
 
-    [Header("시작 설정")]
-    [Tooltip("씬 시작 시 defaultSeason만 켜고 나머지 끔")]
-    public bool applyDefaultOnStart = true;
+    [Header("연출 (그림→배경 순차 등장)")]
+    [Tooltip("스냅 후 파티클+그림 페이드아웃+배경 순차 등장 연출을 담당. 비워두면 자동 검색.")]
+    public BorrowedSceneryController revealController;
 
-    [Tooltip("시작 시 적용할 기본 계절")]
-    public Season defaultSeason = Season.Summer;
+    [Header("그랩 대상 선택 (손과 가장 가까운 그림만 잡기)")]
+    [Tooltip("ON: 매 프레임 손에 가장 가까운 그림 1개만 grab 허용, 나머지는 잠근다. 4분면 배치에서 오잡힘 방지.")]
+    public bool onlyGrabNearestPainting = true;
+    [Tooltip("손 입력 소스 (비워두면 자동 검색). 그림이 쓰는 것과 같은 소스 권장.")]
+    public MonoBehaviour handInputComponent;
+    [Tooltip("그림 선택 기준 카메라 (화면상 손↔그림 거리 비교). 비워두면 Camera.main.")]
+    public Camera selectionCamera;
+    [Tooltip("이 화면거리(viewport, 0~1) 안에 손이 있어야 후보로 인정. 너무 멀면 아무것도 안 잡힘.")]
+    public float maxSelectViewportDist = 0.35f;
+
+    [Header("시작 동작")]
+    [Tooltip("시작 시 모든 그림을 깨워(BeginFadeIn) 동시에 띄운다.")]
+    public bool fadeInAllPaintingsOnStart = true;
+
+    [Tooltip("시작 시 모든 계절 그룹을 끈다(스냅 전엔 풍경 없음).")]
+    public bool deactivateAllGroupsOnStart = true;
+
+    [Tooltip("그림을 깨우기 전 대기 시간 (초). 씬/립모션 셋업 대기용.")]
+    public float startDelay = 1.0f;
+
+    [Header("스냅 후 동작")]
+    [Tooltip("그림 스냅 시 다른 계절 그림들을 페이드아웃으로 숨긴다.")]
+    public bool hideOtherPaintingsOnSnap = true;
 
     [Header("디버그")]
     public bool logTransitions = true;
 
     [Header("이벤트")]
-    [Tooltip("계절이 바뀔 때 호출 (활성화된 계절 전달)")]
+    [Tooltip("계절이 확정될 때 호출 (활성화된 계절 전달)")]
     public UnityEvent<Season> onSeasonChanged;
 
     public Season CurrentSeason { get; private set; }
+    public bool SeasonChosen { get; private set; }
 
-    void Start()
+    // onSnapped 핸들러 추적 (중복 등록/해제용)
+    readonly List<KeyValuePair<PaintingFrame, UnityEngine.Events.UnityAction>> _handlers
+        = new List<KeyValuePair<PaintingFrame, UnityEngine.Events.UnityAction>>();
+
+    System.Collections.IEnumerator Start()
     {
-        if (applyDefaultOnStart)
-            ActivateSeason(defaultSeason);
+        // 그림별 onSnapped 리스너 등록
+        RegisterPaintingHandlers();
+
+        if (deactivateAllGroupsOnStart)
+            DeactivateAllGroups();
+
+        if (startDelay > 0f)
+            yield return new WaitForSeconds(startDelay);
+
+        if (fadeInAllPaintingsOnStart)
+            FadeInAllPaintings();
     }
 
-    /// <summary>지정한 계절 그룹만 켜고 나머지 계절 그룹은 전부 끈다.</summary>
+    void OnDestroy()
+    {
+        // 리스너 해제
+        foreach (var kv in _handlers)
+            if (kv.Key != null) kv.Key.onSnapped.RemoveListener(kv.Value);
+        _handlers.Clear();
+    }
+
+    IHandInputSource _selHand;
+
+    void Update()
+    {
+        if (!onlyGrabNearestPainting) return;
+        if (_grabbed || SeasonChosen) return;   // 이미 하나 잡았으면 선택 종료
+
+        var cam = selectionCamera != null ? selectionCamera : Camera.main;
+        if (cam == null || entries == null) return;
+
+        // 손 입력 소스
+        if (_selHand == null || !_selHand.IsActive) ResolveSelectionHand();
+        if (_selHand == null) return;
+
+        // 가장 가까운 손 화면 위치
+        Vector2? handVP = GetHandViewport(cam);
+
+        // 후보 중 손과 가장 가까운 그림 1개만 grab 허용
+        PaintingFrame nearest = null;
+        float best = float.MaxValue;
+        if (handVP.HasValue)
+        {
+            foreach (var e in entries)
+            {
+                if (e == null || e.painting == null) continue;
+                if (e.painting.CurrentState != PaintingFrame.State.AwaitingGrab) continue;
+                Vector3 pvp = cam.WorldToViewportPoint(e.painting.transform.position);
+                if (pvp.z <= 0) continue;
+                float d = Vector2.Distance(handVP.Value, new Vector2(pvp.x, pvp.y));
+                if (d < best) { best = d; nearest = e.painting; }
+            }
+            if (best > maxSelectViewportDist) nearest = null; // 너무 멀면 아무것도 선택 안 함
+        }
+
+        // 잠금 적용: nearest만 풀고 나머지는 잠금
+        foreach (var e in entries)
+        {
+            if (e == null || e.painting == null) continue;
+            e.painting.grabLocked = (e.painting != nearest);
+        }
+    }
+
+    void ResolveSelectionHand()
+    {
+        if (handInputComponent is IHandInputSource s && s.IsActive) { _selHand = s; return; }
+        // 씬에서 활성 소스 검색 (MouseHandInput 우선 → LeapHandInput)
+        foreach (var mb in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (mb is IHandInputSource src && src.IsActive) { _selHand = src; return; }
+        }
+        _selHand = null;
+    }
+
+    Vector2? GetHandViewport(Camera cam)
+    {
+        var r = _selHand.GetRightHand();
+        var l = _selHand.GetLeftHand();
+        Vector2? best = null; float bestZ = float.MaxValue;
+        if (r.isValid)
+        {
+            var vp = cam.WorldToViewportPoint(r.worldPosition);
+            if (vp.z > 0) { best = new Vector2(vp.x, vp.y); bestZ = vp.z; }
+        }
+        if (l.isValid)
+        {
+            var vp = cam.WorldToViewportPoint(l.worldPosition);
+            if (vp.z > 0 && vp.z < bestZ) best = new Vector2(vp.x, vp.y);
+        }
+        return best;
+    }
+
+    void RegisterPaintingHandlers()
+    {
+        if (entries == null) return;
+        foreach (var e in entries)
+        {
+            if (e == null || e.painting == null) continue;
+            Season captured = e.season;
+            PaintingFrame pf = e.painting;
+
+            // 잡는 순간 → 나머지 그림 숨김 + 그 계절 미리보기로 전환
+            UnityEngine.Events.UnityAction grabHandler = () => OnPaintingGrabbed(captured);
+            pf.onGrabbed.RemoveListener(grabHandler);
+            pf.onGrabbed.AddListener(grabHandler);
+            _handlers.Add(new KeyValuePair<PaintingFrame, UnityEngine.Events.UnityAction>(pf, grabHandler));
+
+            // 스냅(창틀에 붙임) → 계절 확정
+            UnityEngine.Events.UnityAction snapHandler = () => OnPaintingSnapped(captured);
+            pf.onSnapped.RemoveListener(snapHandler);
+            pf.onSnapped.AddListener(snapHandler);
+            _handlers.Add(new KeyValuePair<PaintingFrame, UnityEngine.Events.UnityAction>(pf, snapHandler));
+
+            // 창문에 안 놓고 그냥 놓음(release) → 선택 취소, 나머지 그림 다시 등장
+            UnityEngine.Events.UnityAction releaseHandler = () => OnPaintingReleased(captured);
+            pf.onReleased.RemoveListener(releaseHandler);
+            pf.onReleased.AddListener(releaseHandler);
+            _handlers.Add(new KeyValuePair<PaintingFrame, UnityEngine.Events.UnityAction>(pf, releaseHandler));
+        }
+    }
+
+    /// <summary>그림을 창문에 안 놓고 놓았을 때 — 선택 취소하고 4개 그림 다시 보이게.</summary>
+    void OnPaintingReleased(Season season)
+    {
+        // 이미 계절 확정(스냅)됐으면 무시
+        if (SeasonChosen) return;
+
+        if (logTransitions) Debug.Log($"[SeasonSwitcher] {season} 그림 놓음(취소) → 다른 그림 다시 등장");
+
+        _grabbed = false;   // 다시 선택 가능
+
+        // 숨겼던 나머지 그림들을 다시 페이드인 (놓은 그림은 ReturnHomeRoutine이 알아서 복귀)
+        if (entries != null)
+            foreach (var e in entries)
+            {
+                if (e == null || e.painting == null) continue;
+                if (e.season == season) continue; // 방금 놓은 그림은 자체 복귀
+                var st = e.painting.CurrentState;
+                // 숨겨졌던(FadingOut/Done) 그림만 다시 깨움
+                if (st == PaintingFrame.State.FadingOut || st == PaintingFrame.State.Done || !e.painting.gameObject.activeSelf)
+                {
+                    if (!e.painting.gameObject.activeSelf) e.painting.gameObject.SetActive(true);
+                    e.painting.BeginFadeIn();
+                }
+            }
+    }
+
+    /// <summary>모든 계절 그림을 깨워 동시에 띄운다 (AwaitingGrab).</summary>
+    public void FadeInAllPaintings()
+    {
+        _grabbed = false;
+        SeasonChosen = false;
+        if (entries == null) return;
+        foreach (var e in entries)
+        {
+            if (e == null || e.painting == null) continue;
+            if (!e.painting.gameObject.activeSelf)
+                e.painting.gameObject.SetActive(true);
+            e.painting.BeginFadeIn();
+        }
+        if (logTransitions) Debug.Log("[SeasonSwitcher] 4계절 그림 모두 페이드인");
+    }
+
+    bool _grabbed;
+
+    /// <summary>그림을 잡는 순간 호출 — 나머지 3개 그림을 즉시 숨겨 잡은 것만 움직이게 한다.</summary>
+    void OnPaintingGrabbed(Season season)
+    {
+        // 첫 grab만 처리 (이미 하나 잡은 뒤 다른 게 또 grab되는 일 방지)
+        if (_grabbed) return;
+        _grabbed = true;
+
+        if (logTransitions) Debug.Log($"[SeasonSwitcher] 그림 잡음 → {season} (나머지 그림 숨김)");
+
+        // 잡은 뒤엔 잠금 해제 (선택 로직 종료) — 잡은 그림이 잠기는 일 방지
+        if (entries != null)
+            foreach (var e in entries)
+                if (e != null && e.painting != null) e.painting.grabLocked = false;
+
+        if (hideOtherPaintingsOnSnap)
+            HideOtherPaintings(season);
+    }
+
+    /// <summary>그림이 스냅됐을 때 호출 — 해당 계절 활성화 + reveal 연출 + 다른 그림 숨김.</summary>
+    void OnPaintingSnapped(Season season)
+    {
+        if (logTransitions) Debug.Log($"[SeasonSwitcher] 그림 스냅 감지 → {season}");
+
+        // 1) 그 계절 그룹 ON (나머지 계절 OFF)
+        ActivateSeason(season);
+
+        // 2) 연출 — 파티클 + 그림 페이드아웃 + 배경(reveal 대상) 순차 등장
+        var entry = FindEntry(season);
+        if (revealController != null && entry != null && entry.revealTargets != null && entry.revealTargets.Length > 0)
+        {
+            revealController.PlayRevealSequence(entry.painting, entry.revealTargets);
+            if (logTransitions) Debug.Log($"[SeasonSwitcher] {season} reveal 연출 시작 (대상 {entry.revealTargets.Length}개)");
+        }
+        else
+        {
+            // 연출 대상 없으면 그림만 페이드아웃
+            if (entry != null && entry.painting != null) entry.painting.BeginFadeOut();
+        }
+
+        // 3) 나머지 계절 그림 숨김
+        if (hideOtherPaintingsOnSnap)
+            HideOtherPaintings(season);
+
+        SeasonChosen = true;
+    }
+
+    SeasonEntry FindEntry(Season s)
+    {
+        if (entries == null) return null;
+        foreach (var e in entries) if (e != null && e.season == s) return e;
+        return null;
+    }
+
+    /// <summary>선택 계절 외 그림들을 페이드아웃.</summary>
+    void HideOtherPaintings(Season keep)
+    {
+        if (entries == null) return;
+        foreach (var e in entries)
+        {
+            if (e == null || e.painting == null) continue;
+            if (e.season == keep) continue;
+            // AwaitingGrab/Held 등 어떤 상태든 사라지게
+            e.painting.BeginFadeOut();
+        }
+    }
+
+    /// <summary>지정 계절 그룹만 켜고 나머지 계절 그룹은 모두 끈다.</summary>
     public void ActivateSeason(Season season)
     {
-        if (seasons == null) return;
+        if (entries == null) return;
 
         bool foundAny = false;
-        foreach (var group in seasons)
+        foreach (var e in entries)
         {
-            if (group == null || group.objects == null) continue;
-            bool on = group.season == season;
-            foreach (var go in group.objects)
+            if (e == null || e.groupObjects == null) continue;
+            bool on = e.season == season;
+            foreach (var go in e.groupObjects)
             {
                 if (go == null) continue;
                 go.SetActive(on);
@@ -88,46 +346,31 @@ public class SeasonSwitcher : MonoBehaviour
 
         if (logTransitions)
         {
-            if (foundAny)
-                Debug.Log($"[SeasonSwitcher] → {season} 계절 활성화");
-            else
-                Debug.LogWarning($"[SeasonSwitcher] {season} 계절에 등록된 오브젝트가 없습니다 (아직 미구현 계절일 수 있음).");
+            if (foundAny) Debug.Log($"[SeasonSwitcher] → {season} 계절 그룹 활성화");
+            else Debug.LogWarning($"[SeasonSwitcher] {season} 계절에 등록된 그룹 오브젝트가 없습니다.");
         }
 
         onSeasonChanged?.Invoke(season);
     }
 
-    // ──────────────────────────────────────────
-    // 인스펙터 UnityEvent용 무인자 헬퍼
-    // (PaintingFrame.onSnapped 등에 직접 연결)
-    // ──────────────────────────────────────────
+    /// <summary>모든 계절 그룹 OFF.</summary>
+    [ContextMenu("Deactivate All Groups")]
+    public void DeactivateAllGroups()
+    {
+        if (entries == null) return;
+        foreach (var e in entries)
+        {
+            if (e == null || e.groupObjects == null) continue;
+            foreach (var go in e.groupObjects)
+                if (go != null) go.SetActive(false);
+        }
+    }
 
+    // ──────────────────────────────────────────
+    // 인스펙터 UnityEvent용 무인자 헬퍼 (수동 연결도 가능)
+    // ──────────────────────────────────────────
     public void ActivateSpring() => ActivateSeason(Season.Spring);
     public void ActivateSummer() => ActivateSeason(Season.Summer);
     public void ActivateFall()   => ActivateSeason(Season.Fall);
     public void ActivateWinter() => ActivateSeason(Season.Winter);
-
-    /// <summary>int(0=봄,1=여름,2=가을,3=겨울)로 계절 전환. 드롭다운/버튼 인덱스 연결용.</summary>
-    public void ActivateSeasonByIndex(int index)
-    {
-        if (index < 0 || index > 3)
-        {
-            Debug.LogWarning($"[SeasonSwitcher] 잘못된 계절 인덱스: {index} (0~3만 유효)");
-            return;
-        }
-        ActivateSeason((Season)index);
-    }
-
-    /// <summary>모든 계절 그룹을 끈다.</summary>
-    [ContextMenu("Deactivate All Seasons")]
-    public void DeactivateAll()
-    {
-        if (seasons == null) return;
-        foreach (var group in seasons)
-        {
-            if (group == null || group.objects == null) continue;
-            foreach (var go in group.objects)
-                if (go != null) go.SetActive(false);
-        }
-    }
 }

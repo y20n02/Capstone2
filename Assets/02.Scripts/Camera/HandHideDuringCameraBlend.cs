@@ -31,6 +31,9 @@ namespace Hanok.Camera
         private readonly List<GameObject> _hidden = new List<GameObject>();
         private bool _isHidden;
 
+        // 외부(자동 연출 페이즈 등)에서 카메라 블렌드와 무관하게 손을 계속 숨기고 싶을 때.
+        private bool _forceHide;
+
         private void Awake()
         {
             if (brain == null)
@@ -55,7 +58,10 @@ namespace Hanok.Camera
                     blending = false;
             }
 
-            if (blending)
+            // 카메라 블렌드 중이거나, 외부에서 강제 숨김(자동 연출 구간)일 때 숨김.
+            bool shouldHide = blending || _forceHide;
+
+            if (shouldHide)
             {
                 if (!_isHidden) BeginHide();
             }
@@ -64,6 +70,32 @@ namespace Hanok.Camera
                 EndHide();
             }
         }
+
+        // ─────────────────────────────────────────────
+        // 외부 제어 (자동 연출 페이즈 onEnter/onExit에서 호출)
+        // ─────────────────────────────────────────────
+
+        /// <summary>손 인터랙션이 없는 자동 연출 구간 동안 손을 계속 숨긴다.</summary>
+        public void SetForceHide(bool hide)
+        {
+            _forceHide = hide;
+            if (logTransitions) Debug.Log($"[HandHide] ForceHide={hide}");
+            // 즉시 반영 (다음 LateUpdate 기다리지 않고)
+            if (hide)
+            {
+                if (!_isHidden) BeginHide();
+            }
+            else if (_isHidden && (brain == null || !brain.IsBlending))
+            {
+                EndHide();
+            }
+        }
+
+        /// <summary>UnityEvent용 — 손 숨김 ON (자동 연출 페이즈 onEnter에 연결).</summary>
+        public void HideHands() => SetForceHide(true);
+
+        /// <summary>UnityEvent용 — 손 숨김 OFF (자동 연출 페이즈 onExit에 연결).</summary>
+        public void ShowHands() => SetForceHide(false);
 
         private void BeginHide()
         {
@@ -96,6 +128,7 @@ namespace Hanok.Camera
         private void OnDisable()
         {
             // 컴포넌트/씬 종료 시 숨긴 것 복구 — 영구히 꺼진 채 남지 않게.
+            _forceHide = false;
             if (_isHidden) EndHide();
         }
     }

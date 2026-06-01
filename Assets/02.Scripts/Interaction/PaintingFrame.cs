@@ -194,6 +194,9 @@ public class PaintingFrame : MonoBehaviour
 
         _idleAnchorPos = transform.position;
         _idleStartRot = transform.rotation; // 시작 회전 기억 (마루 위 비스듬)
+        _homePos = transform.position;       // 진짜 원위치 (release 시 복귀용)
+        _homeRot = transform.rotation;
+        _homeScale = transform.localScale;
         // 초기 알파를 1로 두어 BeginFadeIn 이 호출되지 않아도 그림이 보이도록.
         // BeginFadeIn 이 호출되면 코루틴 내에서 다시 알파 0→1 lerp 됨.
         SetAlpha(1f);
@@ -739,8 +742,12 @@ public class PaintingFrame : MonoBehaviour
     // 상태 Tick
     // ──────────────────────────────────────────
 
+    /// <summary>외부(SeasonSwitcher)에서 grab을 막을 때 true. 손이 향하지 않은 그림 잠금용.</summary>
+    [System.NonSerialized] public bool grabLocked = false;
+
     void TickAwaitingGrab()
     {
+        if (grabLocked) return;
         if (Time.time - _stateEnteredAt < grabActivationDelay) return;
         if (_handInput == null) ResolveHandInputSource();
         if (_handInput == null) return;
@@ -996,10 +1003,57 @@ public class PaintingFrame : MonoBehaviour
         onSnapped?.Invoke();
     }
 
+    [Header("놓았을 때 (창문에 스냅 안 하고 release)")]
+    [Tooltip("true면 그냥 놓았을 때 원래 위치로 부드럽게 복귀.")]
+    public bool returnToHomeOnRelease = true;
+    [Tooltip("원위치 복귀 시간 (초).")]
+    public float returnDuration = 0.4f;
+
+    Vector3 _homePos;
+    Quaternion _homeRot;
+    Vector3 _homeScale;
+    Coroutine _returnRoutine;
+
     void ReleaseGrab()
     {
-        _idleAnchorPos = transform.position;
         onReleased?.Invoke();
+
+        if (returnToHomeOnRelease)
+        {
+            if (_returnRoutine != null) StopCoroutine(_returnRoutine);
+            _returnRoutine = StartCoroutine(ReturnHomeRoutine());
+        }
+        else
+        {
+            _idleAnchorPos = transform.position;
+            SetState(State.AwaitingGrab);
+        }
+    }
+
+    /// <summary>그림을 원래 위치/회전으로 부드럽게 되돌린 뒤 AwaitingGrab 복귀.</summary>
+    IEnumerator ReturnHomeRoutine()
+    {
+        SetState(State.FadingIn); // grab/idle tick 중단용 임시 상태
+        Vector3 p0 = transform.position;
+        Quaternion r0 = transform.rotation;
+        Vector3 s0 = transform.localScale;
+        float dur = Mathf.Max(0.01f, returnDuration);
+        float t = 0f;
+        while (t < dur)
+        {
+            t += Time.deltaTime;
+            float e = 1f - Mathf.Pow(1f - Mathf.Clamp01(t / dur), 3f); // EaseOutCubic
+            transform.position = Vector3.Lerp(p0, _homePos, e);
+            transform.rotation = Quaternion.Slerp(r0, _homeRot, e);
+            transform.localScale = Vector3.Lerp(s0, _homeScale, e);
+            yield return null;
+        }
+        transform.position = _homePos;
+        transform.rotation = _homeRot;
+        transform.localScale = _homeScale;
+        _idleAnchorPos = _homePos;
+        _idleStartRot = _homeRot;
+        _returnRoutine = null;
         SetState(State.AwaitingGrab);
     }
 

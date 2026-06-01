@@ -163,6 +163,25 @@ public class FloorScaleController : MonoBehaviour
     public float tierCopyTintStrength = 0.6f;
     [Tooltip("복제본 한 개가 위로 쌓일 때 올라가는 Y 간격(world). 기단 한 단 높이(≈8.2)와 맞추면 됨.")]
     public float tierCopyUpSpacing = 8.2f;
+
+    [Header("── 단 쌓기 효과음 ──")]
+    [Tooltip("단이 한 단 쌓일 때 재생할 효과음 (예: 짜맞춤.mp3).")]
+    public AudioClip tierStackClip;
+    [Tooltip("효과음 재생용 AudioSource. 비우면 PlayClipAtPoint로 단 위치에서 재생.")]
+    public AudioSource tierStackAudio;
+    [Range(0f, 1f)] public float tierStackVolume = 1f;
+
+    [Header("── 단 쌓기 연출 (낙하+먼지+소리) ──")]
+    [Tooltip("ON: 새 단이 위에서 쿵 떨어지는 연출 + 먼지/소리. OFF면 순간이동(구버전).")]
+    public bool tierDropAnim = true;
+    [Tooltip("새 단이 목표 위치 위 이만큼(world)에서 떨어진다.")]
+    public float tierDropHeight = 6f;
+    [Tooltip("낙하 시간(초). 짧을수록 묵직하게 쿵.")]
+    public float tierDropDuration = 0.35f;
+    [Tooltip("착지 시 살짝 눌리는 바운스 폭(world). 0이면 바운스 없음.")]
+    public float tierLandBounce = 0.25f;
+    [Tooltip("바운스 시간(초).")]
+    public float tierLandBounceDuration = 0.14f;
     [Tooltip("망치 확정을 허용할 최소 단수. 1=어느 단에서도 확정. 예 3이면 3단까지 올려야 확정 가능.")]
     public int requiredTier = 1;
     [System.Serializable] public class TierEvent : UnityEngine.Events.UnityEvent<int> { }
@@ -318,11 +337,19 @@ public class FloorScaleController : MonoBehaviour
 
         if (tierMode)
         {
-            // 망치 모드 ON이면 단 조절 멈춤 (망치질 중 손 잡혀 단수 튀는 것 방지). TickHammer(3타 확정)는 계속.
+            // 망치 버튼으로 망치 모드를 켰을 때만 망치 확정 인식. 평소엔 단 조절만.
+            // (망치 모드 OFF 상태에서 손 흔들림이 망치질로 오인식돼 시작하자마자 확정되던 버그 방지)
             bool hammerOn = hammerModeController != null && hammerModeController.IsHammerMode;
-            if (hammerOn) ReleaseTierGrab();
-            else TickTierRaise(left, right);
-            TickHammer(left, right);
+            if (hammerOn)
+            {
+                ReleaseTierGrab();      // 망치 모드 중엔 단 조절 멈춤 (손 잡혀 단수 튀는 것 방지)
+                TickHammer(left, right);
+            }
+            else
+            {
+                TickTierRaise(left, right);
+                ResetHammerHits();      // 망치 모드 꺼지면 누적된 타격/상태 초기화
+            }
         }
         else
         {
@@ -402,8 +429,20 @@ public class FloorScaleController : MonoBehaviour
         if (!silent)
         {
             if (logTransitions) Debug.Log($"[FloorScaleController] 기단 {tier}단 (복제본 {tier - 1}개 위로 쌓임)");
+            PlayTierStackSound();          // 단 쌓일 때 '짜맞춤' 효과음
             onTierChanged?.Invoke(tier);   // 먼지 파티클 · 석재 효과음 · 설명 UI 훅
         }
+    }
+
+    /// <summary>단이 한 단 쌓일 때 효과음 재생.</summary>
+    private void PlayTierStackSound()
+    {
+        if (tierStackClip == null) return;
+        if (tierStackAudio != null)
+            tierStackAudio.PlayOneShot(tierStackClip, tierStackVolume);
+        else
+            AudioSource.PlayClipAtPoint(tierStackClip,
+                floorTarget != null ? floorTarget.position : transform.position, tierStackVolume);
     }
 
     /// <summary>빌드 미리보기 — (tier-1)개의 노란 기단 복제본을 위로 쌓는다(테트리스).</summary>
@@ -423,7 +462,7 @@ public class FloorScaleController : MonoBehaviour
             }
             _tierCopies.RemoveAt(last);
         }
-        // 부족분 추가 — 활성 기단 위로 한 칸씩 쌓기
+        // 부족분 추가 — 활성 기단 위로 한 칸씩 쌓기 (위에서 쿵 떨어지는 연출)
         while (_tierCopies.Count < want)
         {
             int idx = _tierCopies.Count; // 0,1,...
@@ -431,10 +470,59 @@ public class FloorScaleController : MonoBehaviour
             copy.name = "기단_복제_" + (idx + 1);
             copy.transform.rotation = floorTarget.rotation;
             copy.transform.localScale = floorTarget.localScale;
-            copy.transform.position = floorTarget.position + Vector3.up * (tierCopyUpSpacing * (idx + 1));
+            Vector3 landPos = floorTarget.position + Vector3.up * (tierCopyUpSpacing * (idx + 1));
             TintCopyYellow(copy);
             copy.SetActive(true);
             _tierCopies.Add(copy);
+
+            if (Application.isPlaying && tierDropAnim)
+                StartCoroutine(DropTierCopy(copy.transform, landPos));
+            else
+                copy.transform.position = landPos;
+        }
+    }
+
+    /// <summary>새 단 복제본이 목표 위치 위에서 쿵 떨어지며 먼지+소리 — 프로토타입 순간이동 제거.</summary>
+    private IEnumerator DropTierCopy(Transform copy, Vector3 landPos)
+    {
+        if (copy == null) yield break;
+        Vector3 startPos = landPos + Vector3.up * tierDropHeight;
+        copy.position = startPos;
+
+        float dur = Mathf.Max(0.01f, tierDropDuration);
+        float t = 0f;
+        while (t < dur)
+        {
+            if (copy == null) yield break;
+            t += Time.deltaTime;
+            copy.position = Vector3.Lerp(startPos, landPos, EaseOutCubic(Mathf.Clamp01(t / dur)));
+            yield return null;
+        }
+        copy.position = landPos;
+
+        // 착지 먼지 + 석재 타격음 (기단 윗면 근처)
+        if (Hanok.Managers.EffectManager.Instance != null)
+        {
+            Vector3 fxPos = landPos;
+            var r = copy.GetComponentInChildren<Renderer>();
+            if (r != null) fxPos.y = r.bounds.min.y;   // 단 바닥(맞닿는 면)에서 먼지
+            Hanok.Managers.EffectManager.Instance.PlayHammerEffect(fxPos);
+        }
+
+        // 착지 바운스 (살짝 눌렸다 복귀)
+        if (tierLandBounce > 0.001f)
+        {
+            float bDur = Mathf.Max(0.01f, tierLandBounceDuration);
+            float e = 0f;
+            while (e < bDur)
+            {
+                if (copy == null) yield break;
+                e += Time.deltaTime;
+                copy.position = landPos + Vector3.down *
+                    (tierLandBounce * Mathf.Sin(Mathf.Clamp01(e / bDur) * Mathf.PI));
+                yield return null;
+            }
+            copy.position = landPos;
         }
     }
 
@@ -704,6 +792,14 @@ public class FloorScaleController : MonoBehaviour
 
         if (hitL) RegisterHit(left);
         if (hitR) RegisterHit(right);
+    }
+
+    /// <summary>망치 모드가 꺼졌을 때 — 누적 타격/하강 상태 초기화 (잘못 쌓인 카운트 제거).</summary>
+    private void ResetHammerHits()
+    {
+        if (_hammerHits.Count > 0) _hammerHits.Clear();
+        _wasHammerDownL = false;
+        _wasHammerDownR = false;
     }
 
     private bool DetectHammerStrike(Hand hand, ref bool wasDown)

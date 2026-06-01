@@ -147,6 +147,37 @@ public class BorrowedSceneryController : MonoBehaviour
         painting.BeginFadeIn();
     }
 
+    /// <summary>
+    /// 외부(SeasonSwitcher)에서 임의의 그림 + reveal 대상으로 차경 연출을 시작한다.
+    /// 그림은 이미 Snapped 상태라고 가정 — 파티클 → 그림 페이드아웃 → 배경 순차 등장 연출만 재생.
+    /// </summary>
+    public void PlayRevealSequence(PaintingFrame snappedPainting, GameObject[] revealTargets)
+    {
+        if (_transitionRoutine != null) { StopCoroutine(_transitionRoutine); _transitionRoutine = null; }
+
+        painting = snappedPainting;
+        if (painting != null)
+        {
+            painting.onFadeOutComplete.RemoveListener(HandlePaintingFadeOutComplete);
+            painting.onFadeOutComplete.AddListener(HandlePaintingFadeOutComplete);
+        }
+        if (sceneryReveal != null && revealTargets != null)
+        {
+            sceneryReveal.sceneryObjects = revealTargets;
+            sceneryReveal.onAllRevealed.RemoveListener(HandleSceneryRevealed);
+            sceneryReveal.onAllRevealed.AddListener(HandleSceneryRevealed);
+            sceneryReveal.DeactivateAll();   // reveal 대상은 꺼두고 시작 → 순차 등장
+        }
+
+        _paintingFadeOutDone = false;
+        _sceneryRevealDone = false;
+        CurrentPhase = Phase.PaintingShown;
+        onSnapped?.Invoke();
+
+        if (enableSnapFlash) StartCoroutine(SnapFlashRoutine());
+        _transitionRoutine = StartCoroutine(TransitionRoutine());
+    }
+
     /// <summary>즉시 풍경 reveal까지 스킵 (디버그용).</summary>
     [ContextMenu("Skip to Reveal")]
     public void Skip()
