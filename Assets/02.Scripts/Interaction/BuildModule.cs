@@ -251,11 +251,19 @@ namespace Hanok.Interaction
             ApplyPlacedMaterial();
 
             if (triggerEffectOnPlace && EffectManager.Instance != null)
-                EffectManager.Instance.PlayHammerEffect(transform.position);
+                EffectManager.Instance.PlayHammerEffect(transform.position, GetDustScale());
 
             placedParticle?.Play();
 
             Debug.Log($"[BuildModule] '{gameObject.name}' 배치 완료.");
+        }
+
+        // 부재 실제 크기에 비례한 먼지 배율 (작은 부재는 작게, 큰 부재는 크게). 기준 0.5m, 0.6~2.0 클램프. 값은 플레이로 튜닝.
+        private float GetDustScale()
+        {
+            Renderer r = targetRenderer != null ? targetRenderer : GetComponentInChildren<Renderer>();
+            if (r == null) return 1f;
+            return Mathf.Clamp(r.bounds.size.magnitude / 0.5f, 0.6f, 2.0f);
         }
 
         private void ApplyPlacedMaterial()

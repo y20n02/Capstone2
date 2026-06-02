@@ -347,7 +347,8 @@ public class PillarController : MonoBehaviour
         Vector3 position = smooth.IsValid
             ? smooth.PalmPosition
             : scalePillar != null ? scalePillar.position : transform.position;
-        EffectManager.Instance.PlayHammerEffect(position);
+        // 기둥은 큰 수직 부재 → 먼지 크게 (1.3, 플레이로 튜닝)
+        EffectManager.Instance.PlayHammerEffect(position, 1.3f);
     }
 
     private void TickPlace(Hand left, Hand right)

@@ -506,7 +506,9 @@ public class FloorScaleController : MonoBehaviour
             Vector3 fxPos = landPos;
             var r = copy.GetComponentInChildren<Renderer>();
             if (r != null) fxPos.y = r.bounds.min.y;   // 단 바닥(맞닿는 면)에서 먼지
-            Hanok.Managers.EffectManager.Instance.PlayHammerEffect(fxPos);
+            // 기단(석재 단)은 큰 부재 → 실제 크기 비례 먼지 (0.8~2.5 클램프)
+            float tierDustScale = r != null ? Mathf.Clamp(r.bounds.size.magnitude / 0.5f, 0.8f, 2.5f) : 1.4f;
+            Hanok.Managers.EffectManager.Instance.PlayHammerEffect(fxPos, tierDustScale);
         }
 
         // 착지 바운스 (살짝 눌렸다 복귀)
@@ -817,8 +819,9 @@ public class FloorScaleController : MonoBehaviour
     {
         _nextHammerTime = Time.time + hammerCooldown;
         _hammerHits.Add(Time.time);
+        // 기단 망치질 → 큰 부재라 먼지 크게 (1.4, 플레이로 튜닝)
         if (EffectManager.Instance != null)
-            EffectManager.Instance.PlayHammerEffect(GetHammerEffectPosition(hand));
+            EffectManager.Instance.PlayHammerEffect(GetHammerEffectPosition(hand), 1.4f);
 
         // 시간 창 밖의 오래된 타격 제거
         _hammerHits.RemoveAll(t => Time.time - t > hammerTimeWindow);
