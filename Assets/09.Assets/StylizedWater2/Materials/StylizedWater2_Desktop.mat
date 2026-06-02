@@ -143,12 +143,12 @@ Material:
     - _Blend: 0
     - _BumpScale: 1
     - _CROSSPAN_INTERSECTIONOn: 1
-    - _CausticsBrightness: 3
-    - _CausticsChromance: 1
+    - _CausticsBrightness: 1
+    - _CausticsChromance: 0.5
     - _CausticsDistortion: 0.1
     - _CausticsOn: 1
-    - _CausticsSpeed: 0.1
-    - _CausticsTiling: 0.03
+    - _CausticsSpeed: 0.02
+    - _CausticsTiling: 0.002
     - _ColorAbsorption: 1
     - _CrossPan_IntersectionOn: 0
     - _Cull: 0
@@ -168,7 +168,7 @@ Material:
     - _EnvironmentReflectionsOn: 1
     - _FlatShadingOn: 0
     - _FlowSpeed: 1
-    - _FoamBaseAmount: 0.297
+    - _FoamBaseAmount: 0.3
     - _FoamClipping: 0
     - _FoamDistortion: 0
     - _FoamOn: 1
@@ -267,10 +267,10 @@ Material:
     - _Tiling: 0.5
     - _Translucency: 1
     - _TranslucencyCurvatureMask: 0
-    - _TranslucencyExp: 4
+    - _TranslucencyExp: 5
     - _TranslucencyOn: 1
     - _TranslucencyReflectionMask: 0
-    - _TranslucencyStrength: 0.79
+    - _TranslucencyStrength: 2
     - _TranslucencyStrengthDirect: 0.05
     - _UnderwaterRefractionOffset: 0.2
     - _UnderwaterSurfaceSmoothness: 0.8
@@ -278,8 +278,8 @@ Material:
     - _VertexColorFoam: 0
     - _VertexColorWaveFlattening: 1
     - _WaveCount: 2
-    - _WaveDistance: 0.775
-    - _WaveHeight: 3
+    - _WaveDistance: 0.9
+    - _WaveHeight: 1.5
     - _WaveNormalStr: 0.1
     - _WaveSpeed: 1
     - _WaveSteepness: 0
@@ -297,17 +297,17 @@ Material:
     - _DistanceNormalsFadeDist: {r: 0, g: 153.84634, b: 0, a: 0}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _FoamColor: {r: 1, g: 1, b: 1, a: 0.92941177}
-    - _FoamTiling: {r: 0.1, g: 0.1, b: 0, a: 0}
+    - _FoamTiling: {r: 0.05, g: 0.05, b: 0, a: 0}
     - _HorizonColor: {r: 0.48519826, g: 0.4916716, b: 0.8250966, a: 0.5254902}
     - _IntersectionColor: {r: 0.23410857, g: 0.5079129, b: 0.836478, a: 0.65882355}
-    - _NormalTiling: {r: 0.05, g: 0.05, b: 0, a: 0}
+    - _NormalTiling: {r: 0.001, g: 0.001, b: 0, a: 0}
     - _RimColor: {r: 1, g: 1, b: 1, a: 1}
     - _ShallowColor: {r: 0.36700964, g: 0.4479615, b: 0.9336728, a: 0.45882353}
     - _SpecColor: {r: 0.2, g: 0.2, b: 0.2, a: 1}
     - _WaterColor: {r: 0.21176466, g: 0.6745098, b: 1, a: 1}
     - _WaterShallowColor: {r: 0, g: 0.9394503, b: 1, a: 1}
-    - _WaveDirection: {r: -1, g: -1, b: -1, a: -1}
-    - _WaveFadeDistance: {r: 100, g: 250, b: 0, a: 0}
+    - _WaveDirection: {r: 1, g: 1, b: 1, a: 1}
+    - _WaveFadeDistance: {r: 100, g: 5000, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
 --- !u!114 &6498140463000427223

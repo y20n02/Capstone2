@@ -80,6 +80,13 @@ namespace Hanok.Interaction
         [Tooltip("Y축 고정 회전 — 카메라에 망치 옆모습이 보이게 살짝 돌려놓는 값 (도, 월드 Y). 스윙 내내 유지됨.")]
         public float yOffsetAngle = 20f;
 
+        [Header("── Hit Effect (실패 망치 타격 시) ──")]
+        [Tooltip("실패 보정 망치가 내려칠 때마다 터질 타격 이펙트 prefab (예: Hit_1_Yellow).")]
+        public GameObject hitEffectPrefab;
+
+        [Tooltip("이펙트 생성 위치 오프셋 (마루도리 위치 기준, 월드).")]
+        public Vector3 hitEffectOffset = Vector3.zero;
+
         [Header("── Input ──")]
         [Tooltip("양손 박수 감지기 (자체 구현 또는 외부 컴포넌트 연결).")]
         public ClapDetector clapDetector;
@@ -124,6 +131,10 @@ namespace Hanok.Interaction
 
         void OnEnable()
         {
+            // clapDetector 미연결 시 자동 탐색 (인스펙터 참조 누락/끊김 방지)
+            if (clapDetector == null)
+                clapDetector = GetComponent<ClapDetector>() ?? FindObjectOfType<ClapDetector>();
+
             // 정확한 최종 위치 캡처 (인스펙터에 targetSnapPoint 있으면 그것 사용)
             if (targetSnapPoint != null) _snapWorldPos = targetSnapPoint.position;
             else if (targetMarudori != null) _snapWorldPos = targetMarudori.position;
@@ -178,6 +189,7 @@ namespace Hanok.Interaction
 
             // 4) 진동 시작
             StartOscillation();
+            Debug.Log($"[MarudoriMiniGame] 진동 시작 — 박수/Space 대기 중 (clapDetector={(clapDetector != null ? "연결됨" : "null")})");
 
             // 3) 박수 대기
             while (!_judged)
@@ -295,10 +307,13 @@ namespace Hanok.Interaction
             // 4) 망치질 끝난 후 짧은 딜레이
             yield return new WaitForSeconds(gapAfterStrikes);
 
-            // 5) 마루도리 사라짐 → 정확한 위치로 워프 → 다시 등장
+            // 5) 마루도리 사라짐 → 정확한 위치에서 이펙트 터짐 → 그 자리에 다시 등장
             targetMarudori.gameObject.SetActive(false);
             yield return new WaitForSeconds(0.15f);
             targetMarudori.position = _snapWorldPos;
+            // 옮겨지기 직전 정확한 위치에서 이펙트 한 번 터뜨리고, 살짝 뒤 마루도리 등장
+            SpawnHitEffect(_snapWorldPos + hitEffectOffset);
+            yield return new WaitForSeconds(0.12f);
             targetMarudori.gameObject.SetActive(true);
 
             yield return new WaitForSeconds(0.3f);
@@ -411,69 +426,30 @@ namespace Hanok.Interaction
             audioSource.PlayOneShot(clip);
         }
 
+        void SpawnHitEffect(Vector3 worldPos)
+        {
+            if (hitEffectPrefab == null) return;
+            var fx = Instantiate(hitEffectPrefab, worldPos, Quaternion.identity);
+            fx.SetActive(true);
+            // 파티클: looping OFF + Play, 가장 긴 수명 추적 후 자동 파괴
+            float life = 2f;
+            var pss = fx.GetComponentsInChildren<ParticleSystem>(true);
+            foreach (var ps in pss)
+            {
+                var main = ps.main;
+                main.loop = false;
+                ps.Play(true);
+                float l = main.duration + main.startLifetime.constantMax;
+                if (l > life) life = l;
+            }
+            Destroy(fx, life + 0.5f);
+        }
+
 #if UNITY_EDITOR
         [ContextMenu("Force Success")]
         private void EditorForceSuccess() { if (Application.isPlaying) { _oscillating = false; _judged = true; StartCoroutine(SuccessSnap()); } }
         [ContextMenu("Force Fail")]
         private void EditorForceFail() { if (Application.isPlaying) { _oscillating = false; _judged = true; StartCoroutine(FailCorrect()); } }
 #endif
-    }
-
-    /// <summary>
-    /// 양손 박수 감지. Leap 손이 빠르게 가까워지면 박수로 판정.
-    /// MarudoriMiniGameController가 ConsumeClap()로 체크.
-    /// </summary>
-    public class ClapDetector : MonoBehaviour
-    {
-        public Leap.LeapProvider leapProvider;
-        [Tooltip("양손 사이 거리가 이 값 이하일 때 박수 후보.")]
-        public float clapDistance = 0.1f;
-        [Tooltip("양손이 가까워지는 속도가 이 값 이상이어야 박수로 판정 (m/s).")]
-        public float clapApproachSpeed = 0.6f;
-        [Tooltip("한 번 박수 감지 후 이 시간 동안 추가 감지 차단.")]
-        public float cooldown = 0.5f;
-
-        private Vector3 _prevLeft, _prevRight;
-        private bool _hasPrev;
-        private float _lastClapTime;
-        private bool _pendingClap;
-
-        public bool ConsumeClap()
-        {
-            if (_pendingClap) { _pendingClap = false; return true; }
-            return false;
-        }
-
-        void Update()
-        {
-            if (leapProvider == null) return;
-            var frame = leapProvider.CurrentFrame;
-            if (frame == null || frame.Hands.Count < 2) { _hasPrev = false; return; }
-
-            Vector3 left = Vector3.zero, right = Vector3.zero;
-            bool hasL = false, hasR = false;
-            foreach (var h in frame.Hands)
-            {
-                if (h.IsLeft) { left = h.PalmPosition; hasL = true; }
-                else { right = h.PalmPosition; hasR = true; }
-            }
-            if (!hasL || !hasR) { _hasPrev = false; return; }
-
-            float dist = Vector3.Distance(left, right);
-
-            if (_hasPrev && Time.time - _lastClapTime > cooldown)
-            {
-                float prevDist = Vector3.Distance(_prevLeft, _prevRight);
-                float approachSpeed = (prevDist - dist) / Time.deltaTime;
-                if (dist < clapDistance && approachSpeed > clapApproachSpeed)
-                {
-                    _pendingClap = true;
-                    _lastClapTime = Time.time;
-                }
-            }
-            _prevLeft = left;
-            _prevRight = right;
-            _hasPrev = true;
-        }
     }
 }

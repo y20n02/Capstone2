@@ -110,9 +110,8 @@ namespace Hanok.Interaction
 
         void OnEnable()
         {
-            if (_running) return;
-            _running = true;
-            // 초기화
+            // 초기화(숨기기)는 _running 가드와 무관하게 매번 수행 —
+            // 페이즈 재진입/타이밍 문제로 용마루 등이 숨겨지지 않고 처음부터 보이던 버그 방지.
             foreach (var step in steps)
             {
                 if (step.hammer != null) step.hammer.SetActive(false);
@@ -123,6 +122,9 @@ namespace Hanok.Interaction
                         if (extra != null) extra.SetActive(false);
                 }
             }
+
+            if (_running) return;
+            _running = true;
             SetCameraPriority(vcTile1, activePriority);
             SetCameraPriority(vcTile2, inactivePriority);
             StartCoroutine(RunSequence());

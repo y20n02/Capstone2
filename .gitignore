@@ -3,6 +3,8 @@
 # Get latest from https://github.com/github/gitignore/blob/main/Unity.gitignore
 #
 .utmp/
+# Claude Code app-capture artifacts (not project content)
+/_yt_capture/
 /[Ll]ibrary/
 /[Tt]emp/
 /[Oo]bj/
