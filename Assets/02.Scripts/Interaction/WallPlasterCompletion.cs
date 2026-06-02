@@ -69,6 +69,10 @@ namespace Hanok.Interaction
         [Tooltip("페인팅 완성 트리거 시 SetActive(false) 처리할 GameObject (보통 WallBrush).")]
         public GameObject deactivateOnTrigger;
 
+        [Header("Completion FX")]
+        [Tooltip("미장 완료 순간 EffectManager 완성 연출(화면 흔들림+플래시+사운드)을 코드로 재생. 인스펙터 수동 연결 불필요.")]
+        public bool playCompletionEffect = true;
+
         [Header("Events")]
         public UnityEvent OnPlasterComplete;
         public UnityEvent OnFadeFinished;
@@ -143,6 +147,9 @@ namespace Hanok.Interaction
             {
                 _triggered = true;
                 if (deactivateOnTrigger != null) deactivateOnTrigger.SetActive(false);
+                // 미장 완료 순간: 완성 연출(흔들림+플래시+사운드) 코드 재생 (인스펙터 수동 연결 없이 동작)
+                if (playCompletionEffect && Hanok.Managers.EffectManager.Instance != null)
+                    Hanok.Managers.EffectManager.Instance.PlayBuildCompleteEffect();
                 OnPlasterComplete?.Invoke();
                 StartCoroutine(DryingAndCrossfade());
             }
