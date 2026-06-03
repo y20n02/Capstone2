@@ -54,8 +54,16 @@ namespace Hanok.Interaction
         public Color paintableFadeColor = new Color(0.72f, 0.55f, 0.38f, 1f);
 
         [Header("Camera Switch (2단계 진입 시)")]
+        [Tooltip("외벽 fade-in 직후 잠시 거쳐갈 중간 카메라 이름. 비워두면 스킵.")]
+        public string interimCameraName = "VC_Wall3";
+        [Tooltip("중간 카메라에 머무는 시간 (초). 블렌드 시간보다 살짝 길게.")]
+        public float interimHoldDuration = 0.6f;
         [Tooltip("2단계 시작 시 CameraManager.SwitchCameraByName 으로 전환할 카메라 이름. 예: VC_Wall_End.")]
         public string secondBatchCameraName = "VC_Wall_End";
+        [Tooltip("Wall→Wall3→Wall_End 전환 동안 임시로 단축할 CinemachineBrain 블렌드 시간 (초). 0이면 단축 안 함.")]
+        public float fastBlendDuration = 0.4f;
+        [Tooltip("VC_Wall_End로 전환된 후, OnFadeFinished(다음 페이즈로 진행)까지 추가 대기 시간 (초). 살짝 머물게 하여 급하지 않게.")]
+        public float postFinalCameraHold = 1.5f;
 
         [Header("Trigger Side Effects")]
         [Tooltip("페인팅 완성 트리거 시 SetActive(false) 처리할 GameObject (보통 WallBrush).")]
@@ -160,16 +168,44 @@ namespace Hanok.Interaction
                 yield return StartCoroutine(FadeOutPaintable(partFadeDuration));
             }
 
-            // 2) gap 후, 나머지 부재들 한꺼번에 fade in + 카메라 전환
+            // 1.5) 빠른 카메라 전환을 위해 CinemachineBrain 블렌드 시간 임시 단축
+            var cm = UnityEngine.Object.FindAnyObjectByType<Hanok.Camera.CameraManager>();
+            var brain = UnityEngine.Object.FindAnyObjectByType<Unity.Cinemachine.CinemachineBrain>();
+            Unity.Cinemachine.CinemachineBlendDefinition savedBlend = default;
+            bool blendOverridden = false;
+            if (brain != null && fastBlendDuration > 0f)
+            {
+                savedBlend = brain.DefaultBlend;
+                var fast = brain.DefaultBlend;
+                fast.Time = fastBlendDuration;
+                brain.DefaultBlend = fast;
+                blendOverridden = true;
+            }
+
+            // 1.6) 중간 경유 카메라(VC_Wall3) — 외벽이 굳고 한 박자 머문 뒤 다음 컷
+            if (!string.IsNullOrEmpty(interimCameraName))
+            {
+                if (cm != null) { cm.SwitchCameraByName(interimCameraName); Debug.Log($"[WallPlasterCompletion] 중간 카메라 → {interimCameraName}"); }
+                else Debug.LogWarning("[WallPlasterCompletion] CameraManager 못 찾음 — 중간 카메라 전환 스킵");
+                if (interimHoldDuration > 0f) yield return new WaitForSeconds(interimHoldDuration);
+            }
+
+            // 2) gap 후, 나머지 부재들 한꺼번에 fade in + 최종 카메라 전환
             if (partGap > 0f) yield return new WaitForSeconds(partGap);
 
-            // 카메라 전환 — CameraManager 가 매핑된 모든 VC priority 를 관리하므로
+            // 최종 카메라(VC_Wall_End) 전환 — CameraManager 가 매핑된 모든 VC priority 를 관리하므로
             // priority 직접 set 대신 SwitchCameraByName 호출이 정답.
             if (!string.IsNullOrEmpty(secondBatchCameraName))
             {
-                var cm = UnityEngine.Object.FindAnyObjectByType<Hanok.Camera.CameraManager>();
-                if (cm != null) cm.SwitchCameraByName(secondBatchCameraName);
-                else Debug.LogWarning("[WallPlasterCompletion] CameraManager 못 찾음 — 카메라 전환 스킵");
+                if (cm != null) { cm.SwitchCameraByName(secondBatchCameraName); Debug.Log($"[WallPlasterCompletion] 최종 카메라 → {secondBatchCameraName}"); }
+                else Debug.LogWarning("[WallPlasterCompletion] CameraManager 못 찾음 — 최종 카메라 전환 스킵");
+            }
+
+            // 블렌드가 끝날 시간 보장 후 원래 블렌드 시간 복원 (다음 페이즈는 원래 속도로)
+            if (blendOverridden && brain != null)
+            {
+                yield return new WaitForSeconds(fastBlendDuration + 0.1f);
+                brain.DefaultBlend = savedBlend;
             }
 
             var remaining = new System.Collections.Generic.List<Coroutine>();
@@ -180,6 +216,9 @@ namespace Hanok.Interaction
                 remaining.Add(StartCoroutine(FadeInPart(part, partFadeDuration)));
             }
             foreach (var co in remaining) yield return co;
+
+            // VC_Wall_End 화면 살짝 머물고 다음 페이즈로
+            if (postFinalCameraHold > 0f) yield return new WaitForSeconds(postFinalCameraHold);
 
             OnFadeFinished?.Invoke();
         }

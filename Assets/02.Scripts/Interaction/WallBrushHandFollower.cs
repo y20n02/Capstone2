@@ -45,11 +45,20 @@ namespace Hanok.Interaction
         [Tooltip("이 컴포넌트가 활성/비활성화할 페인터. WallBrush의 ModelBrushPainter 연결.")]
         public ModelBrushPainter targetPainter;
 
-        [Tooltip("주먹 강도 (0~1). 이 값 이상이면 페인팅 ON.")]
+        [Tooltip("ON: 손이 보이면 무조건 페인팅 ON (grab 불필요). OFF: 주먹 쥐어야 페인팅.")]
+        public bool autoPaintWhenHandVisible = true;
+
+        [Tooltip("주먹 강도 (0~1). 이 값 이상이면 페인팅 ON. autoPaintWhenHandVisible=OFF일 때만 사용.")]
         [Range(0f, 1f)] public float grabThreshold = 0.7f;
 
         [Tooltip("히스테리시스 — ON 된 뒤 이 값 미만으로 떨어져야 OFF. grabThreshold 보다 살짝 낮게.")]
         [Range(0f, 1f)] public float releaseThreshold = 0.5f;
+
+        [Header("Brush Shape")]
+        [Tooltip("ON이면 OnEnable 시 사각형 브러시 텍스처를 생성해 targetPainter.brushTexture에 자동 할당.")]
+        public bool useSquareBrush = true;
+        [Tooltip("사각 브러시의 가장자리 부드러움 (0=완전 하드 엣지, 0.5=부드러운 vignette). useSquareBrush=true일 때만 사용.")]
+        [Range(0f, 0.5f)] public float squareEdgeSoftness = 0.05f;
 
         [Header("Debug")]
         public bool logState = false;
@@ -71,6 +80,33 @@ namespace Hanok.Interaction
         {
             if (!_capturedLockedX) CaptureLockedX();
             SetPainting(false);
+            if (useSquareBrush && targetPainter != null)
+                targetPainter.brushTexture = CreateSquareBrushTexture(squareEdgeSoftness);
+        }
+
+        static Texture2D CreateSquareBrushTexture(float edgeSoftness)
+        {
+            const int size = 64;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            float soft = Mathf.Clamp(edgeSoftness, 0f, 0.5f);
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float u = x / (float)(size - 1);
+                    float v = y / (float)(size - 1);
+                    // 가장자리에서 0, 중앙에서 1 — 사각형 모양으로 alpha
+                    float dx = Mathf.Min(u, 1f - u);
+                    float dy = Mathf.Min(v, 1f - v);
+                    float d = Mathf.Min(dx, dy); // 가장 가까운 변까지 거리(0~0.5)
+                    float a = soft > 0f ? Mathf.SmoothStep(0f, soft, d) : 1f;
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            return tex;
         }
 
         void CaptureLockedX()
@@ -125,12 +161,18 @@ namespace Hanok.Interaction
             else
                 transform.position = Vector3.Lerp(transform.position, target, Time.deltaTime * positionLerpSpeed);
 
-            // 2) Grab → Paint toggle (히스테리시스)
-            float grab = hand.GrabStrength;
-            if (!_isPainting && grab >= grabThreshold) SetPainting(true);
-            else if (_isPainting && grab < releaseThreshold) SetPainting(false);
-
-            if (logState) Debug.Log($"[WallBrushHandFollower] grab={grab:F2} painting={_isPainting}");
+            // 2) 페인팅 토글 — autoPaintWhenHandVisible이면 손 보이는 동안 항상 ON
+            if (autoPaintWhenHandVisible)
+            {
+                if (!_isPainting) SetPainting(true);
+            }
+            else
+            {
+                float grab = hand.GrabStrength;
+                if (!_isPainting && grab >= grabThreshold) SetPainting(true);
+                else if (_isPainting && grab < releaseThreshold) SetPainting(false);
+                if (logState) Debug.Log($"[WallBrushHandFollower] grab={grab:F2} painting={_isPainting}");
+            }
         }
 
         bool TryGetHand(out Hand hand)
