@@ -71,6 +71,10 @@ namespace Hanok.Interaction
         public float initialRotationOffsetY = 45f;
 
         [Header("Hammer Tap Insert (스냅 후)")]
+        [Tooltip("ON: 스냅 직후 망치 단계를 건너뛰고 자동으로 끼움 완료 처리. 플레이 타임 단축용.")]
+        public bool skipHammerMode = true;
+        [Tooltip("skipHammerMode=ON일 때 자동 끼움 애니메이션 시간 (초). insertStartOffset에서 최종 위치까지 이만큼 동안 하강.")]
+        public float autoInsertDuration = 0.6f;
         [Tooltip("주두 끼움 완료까지 필요한 망치 hit 횟수.")]
         public int requiredHammerTaps = 4;
         [Tooltip("구버전 누적 변위. useFittedPoseAsFinal=OFF일 때만 사용.")]
@@ -311,10 +315,46 @@ namespace Hanok.Interaction
 
             PlaySnapCompleteSound();
             onSnapped?.Invoke();
-            if (hammerToggleDelayAfterSnap > 0f)
-                yield return new WaitForSeconds(hammerToggleDelayAfterSnap);
 
-            EnterHammerMode();
+            if (skipHammerMode)
+            {
+                // 망치 단계 생략 — 바로 자동 끼움
+                if (logTransitions) Debug.Log("[JuduPhaseController] skipHammerMode=ON → 자동 끼움 진행");
+                yield return AutoFitRoutine();
+            }
+            else
+            {
+                if (hammerToggleDelayAfterSnap > 0f)
+                    yield return new WaitForSeconds(hammerToggleDelayAfterSnap);
+                EnterHammerMode();
+            }
+        }
+
+        private IEnumerator AutoFitRoutine()
+        {
+            // 시작 위치(insertStartOffset 적용 상태) → 원래 localPos로 부드럽게 하강
+            if (targetJudu != null && useFittedPoseAsFinal)
+            {
+                Vector3 from = targetJudu.localPosition;
+                Vector3 to = _targetJuduStartLocalPos;
+                float e = 0f;
+                while (e < autoInsertDuration)
+                {
+                    e += Time.deltaTime;
+                    float u = Mathf.Clamp01(e / autoInsertDuration);
+                    float eu = 1f - (1f - u) * (1f - u);
+                    targetJudu.localPosition = Vector3.Lerp(from, to, eu);
+                    yield return null;
+                }
+                targetJudu.localPosition = to;
+            }
+
+            if (hammerTapSound != null) hammerTapSound.Play();
+
+            _phase = Phase.AutoDropping;
+            if (logTransitions) Debug.Log("[JuduPhaseController] ★ 주두 자동 끼움 완료");
+            onJuduFitted?.Invoke();
+            yield return AutoDropRoutine();
         }
 
         private void PlaySnapCompleteSound()

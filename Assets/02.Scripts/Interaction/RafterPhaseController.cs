@@ -22,6 +22,12 @@ namespace Hanok.Interaction
         [Tooltip("좌→우 스와이프 감지기. 비워두면 자식에서 자동 탐색.")]
         public LeapHandSwipeDetector swipeDetector;
 
+        [Tooltip("서까래 적층 완료 후 이어서 적층할 후속 애니메이터 (예: 추녀+처마 CheomaPhase의 AutoStackAnimator). 비워두면 스킵.")]
+        public Hanok.AutoStackAnimator postRafterAnimator;
+
+        [Tooltip("서까래 완료와 추녀+처마 적층 시작 사이 대기 (초).")]
+        public float postRafterDelay = 0.6f;
+
         [Header("── Behavior ──")]
         [Tooltip("OnEnable 직후 자동으로 Prepare (서까래 위로 띄우기 + 비활성화).")]
         public bool prepareOnEnable = true;
@@ -134,8 +140,26 @@ namespace Hanok.Interaction
 
             onRafterComplete?.Invoke();
 
-            if (autoAdvanceOnComplete)
+            if (postRafterAnimator != null)
+                StartCoroutine(PostRafterThenAdvance());
+            else if (autoAdvanceOnComplete)
                 StartCoroutine(AdvanceAfterDelay());
+        }
+
+        IEnumerator PostRafterThenAdvance()
+        {
+            if (postRafterDelay > 0f) yield return new WaitForSeconds(postRafterDelay);
+
+            // 추녀+처마 적층 시작 + 완료 대기
+            bool done = false;
+            System.Action onDone = () => done = true;
+            postRafterAnimator.OnStackComplete.AddListener(() => onDone());
+            postRafterAnimator.PlayStackAnimation();
+            Debug.Log("[RafterPhase] 추녀+처마 적층 시작");
+            while (!done) yield return null;
+            Debug.Log("[RafterPhase] 추녀+처마 적층 완료");
+
+            if (autoAdvanceOnComplete) yield return AdvanceAfterDelay();
         }
 
         IEnumerator AdvanceAfterDelay()

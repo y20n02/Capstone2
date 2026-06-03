@@ -132,6 +132,12 @@ public class PillarPhaseController : MonoBehaviour
              "placeInputDelayAfterHammer 보다 작게 두면 잡기 전에 복원 완료.")]
     public float revertDuration = 0.5f;
 
+    [Header("── 자동 배치 (PlacePhase 생략) ──")]
+    [Tooltip("ON: 망치 3타 확정 후 핀치로 직접 잡아 배치하는 단계(PlacePhase)를 건너뛰고, 첫 기둥을 자동으로 주초에 스냅 + 나머지 기둥 캐스케이드.")]
+    public bool autoPlaceOnLock = true;
+    [Tooltip("autoPlaceOnLock=ON일 때, 길이 복원(revertDuration) 완료 후 자동 스냅까지 추가 대기 (초).")]
+    public float autoPlaceExtraDelay = 0.2f;
+
     // ── 내부 상태 ─────────────────────────────────────────────────
     private enum Phase { Init, ScalePhase, PlacePhase, Dragging, Placed, Cascading, Done }
     private Phase _phase = Phase.Init;
@@ -418,6 +424,25 @@ public class PillarPhaseController : MonoBehaviour
 
         if (_glowRoutine != null) StopCoroutine(_glowRoutine);
         _glowRoutine = StartCoroutine(StoneGlowRoutine());
+
+        // 자동 배치 모드 — PlacePhase 입력 받지 않고 자동으로 스냅 + 캐스케이드
+        if (autoPlaceOnLock)
+            StartCoroutine(AutoPlaceRoutine());
+    }
+
+    IEnumerator AutoPlaceRoutine()
+    {
+        // 길이 복원이 끝날 시간 대기 (revertDuration + 여유)
+        float wait = (revertToOriginalLengthOnLock ? revertDuration : 0f) + autoPlaceExtraDelay;
+        if (wait > 0f) yield return new WaitForSeconds(wait);
+
+        // 첫 기둥을 주초(원위치)에 스냅
+        firstPillar.localPosition = _firstOriginalLocalPos;
+        _phase = Phase.Placed;
+        StopGlow();
+        Debug.Log("[PillarPhase] 자동 배치 — 주초에 스냅 + 나머지 기둥 캐스케이드");
+        if (onPillarPlaced != null) onPillarPlaced.Invoke();
+        yield return PlaceBurstAndCascade();
     }
 
     /// <summary>망치 확정 후 첫 기둥 길이를 원래(씬 세팅) 길이로 부드럽게 복원.</summary>
