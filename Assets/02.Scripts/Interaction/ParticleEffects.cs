@@ -75,8 +75,11 @@ public static class ParticleEffects
         var go = new GameObject(p.name);
         go.transform.position = worldPos;
         var ps = go.AddComponent<ParticleSystem>();
+        // AddComponent 직후 playOnAwake로 자동 재생 중이라 duration 설정 시 assert 발생 → 먼저 정지
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
         var main = ps.main;
+        main.playOnAwake = false;
         main.duration = p.duration;
         main.loop = false;
         main.startLifetime = p.particleLifetime;
@@ -156,8 +159,11 @@ public static class ParticleEffects
         var go = new GameObject(p.name);
         go.transform.position = target.position;
         var ps = go.AddComponent<ParticleSystem>();
+        // AddComponent 직후 playOnAwake로 자동 재생 중이라 duration 설정 시 assert 발생 → 먼저 정지
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
         var main = ps.main;
+        main.playOnAwake = false;
         main.duration = p.duration;
         main.loop = false;
         main.startLifetime = p.particleLifetime;

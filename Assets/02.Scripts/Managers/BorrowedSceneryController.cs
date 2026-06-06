@@ -70,8 +70,16 @@ public class BorrowedSceneryController : MonoBehaviour
     public bool enableGenesisBurst = true;
 
     [Header("카메라 호흡 (생명감)")]
-    [Tooltip("풍경 등장 후 카메라가 미세하게 호흡 (FOV 미세 sin)")]
+    [Tooltip("풍경 등장 후 카메라가 미세하게 호흡 (앞뒤 dolly로 깊이감 표현)")]
     public bool enableCameraBreathing = true;
+    [Tooltip("앞뒤(카메라 forward축) 왕복 이동 진폭 (m). 차경의 입체감/깊이 표현. 0이면 전후 이동 없음")]
+    public float breathDepthAmplitude = 0.18f;
+    [Tooltip("호흡 한 주기 시간 (초). 클수록 더 천천히 들숨/날숨")]
+    public float breathPeriod = 6f;
+    [Tooltip("FOV 미세 호흡 진폭 (도). 0이면 FOV 고정")]
+    public float breathFovAmplitude = 0.3f;
+    [Tooltip("아주 약한 상하 끄덕임 진폭 (도). 평면적 좌우 yaw 패닝은 사용 안 함")]
+    public float breathPitchAmplitude = 0.15f;
 
     [Header("이벤트")]
     public UnityEvent onSceneStarted;
@@ -380,7 +388,8 @@ public class BorrowedSceneryController : MonoBehaviour
     }
 
     /// <summary>
-    /// 풍경 등장 후 카메라 호흡 — FOV 미세 sin + yaw 살짝 좌우 panning (정적이지 않은 풍경).
+    /// 풍경 등장 후 카메라 호흡 — forward축 앞뒤 dolly(깊이감) + 미세 FOV/pitch.
+    /// 평면적 yaw 패닝 대신 전후 이동으로 차경의 입체감을 강조한다.
     /// </summary>
     IEnumerator CameraBreathingRoutine()
     {
@@ -388,23 +397,29 @@ public class BorrowedSceneryController : MonoBehaviour
         if (cam == null) yield break;
 
         float baseFov = cam.fieldOfView;
+        Vector3 basePos = cam.transform.position;
         Quaternion baseRot = cam.transform.rotation;
+        Vector3 baseForward = baseRot * Vector3.forward; // 회전과 무관하게 고정된 전진 축
         float startTime = Time.time;
+
+        float period = Mathf.Max(0.01f, breathPeriod);
 
         while (CurrentPhase == Phase.Done || CurrentPhase == Phase.Transitioning)
         {
             float t = Time.time - startTime;
-            // FOV 호흡: 6초 주기, ±0.5°
-            float fovOffset = Mathf.Sin(t * (Mathf.PI * 2f / 6f)) * 0.5f;
+            // 앞뒤 dolly: forward축으로 천천히 전진/후진 (깊이감)
+            float depth = Mathf.Sin(t * (Mathf.PI * 2f / period)) * breathDepthAmplitude;
+            cam.transform.position = basePos + baseForward * depth;
+            // FOV 미세 호흡 (주기 살짝 다르게 — 기계적 반복 방지)
+            float fovOffset = Mathf.Sin(t * (Mathf.PI * 2f / (period * 1.1f))) * breathFovAmplitude;
             cam.fieldOfView = baseFov + fovOffset;
-            // Yaw panning: 10초 주기, ±0.8° (천천히 좌우)
-            float yawOffset = Mathf.Sin(t * (Mathf.PI * 2f / 10f)) * 0.8f;
-            // Pitch micro: 7초 주기, ±0.3°
-            float pitchOffset = Mathf.Sin(t * (Mathf.PI * 2f / 7f)) * 0.3f;
-            cam.transform.rotation = baseRot * Quaternion.Euler(pitchOffset, yawOffset, 0f);
+            // 아주 약한 상하 끄덕임만 (yaw 없음)
+            float pitchOffset = Mathf.Sin(t * (Mathf.PI * 2f / (period * 1.3f))) * breathPitchAmplitude;
+            cam.transform.rotation = baseRot * Quaternion.Euler(pitchOffset, 0f, 0f);
             yield return null;
         }
         cam.fieldOfView = baseFov;
+        cam.transform.position = basePos;
         cam.transform.rotation = baseRot;
     }
 

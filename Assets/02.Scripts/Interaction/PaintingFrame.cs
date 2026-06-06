@@ -385,6 +385,8 @@ public class PaintingFrame : MonoBehaviour
 
     public void BeginFadeOut()
     {
+        // 이미 비활성(숨겨진) 그림이면 StartCoroutine 불가 → 스킵 (SeasonSwitcher 중복 호출로 인한 에러 방지)
+        if (!gameObject.activeInHierarchy) return;
         if (_fadeRoutine != null) StopCoroutine(_fadeRoutine);
         _fadeRoutine = StartCoroutine(FadeOutRoutine());
     }
