@@ -1,0 +1,173 @@
+using System.Collections;
+using UnityEngine;
+
+namespace Hanok.UI
+{
+    /// <summary>
+    /// 페이즈 진입 시 두 단계 UI를 순차로 표시한다:
+    ///   1) PhaseIntroPanel — 화면 중앙 큰 안내 (페이드인 → hold → 페이드아웃)
+    ///   2) InteractionGuidePanel — 좌상 가이드 박스 + 우상 액션 버튼 (페이즈 끝까지 유지)
+    /// 페이즈가 바뀌면 가이드 패널은 자동 페이드아웃.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class PhaseIntroController : MonoBehaviour
+    {
+        [Header("Panels")]
+        [Tooltip("화면 중앙 큰 인트로 패널 (Figma 272:1209).")]
+        public PhaseIntroPanel introPanel;
+        [Tooltip("좌상 + 우상 인터랙션 가이드 (Figma 272:1265).")]
+        public InteractionGuidePanel guidePanel;
+
+        [Header("Data")]
+        [Tooltip("페이즈별 텍스트 데이터.")]
+        public PhaseIntroData data;
+
+        [Header("Timing")]
+        [Tooltip("페이즈 진입 후 인트로 패널 표시까지 지연 (초). 카메라 전환과 겹치지 않게 살짝 늦춤.")]
+        public float introShowDelay = 0.4f;
+        [Tooltip("인트로 패널 페이드아웃 후 인터랙션 가이드를 띄우기까지 추가 대기 (초). 카메라가 작업 위치로 도착할 시간 확보.")]
+        public float guideShowDelay = 0.3f;
+
+        [Header("Post-intro reveal")]
+        [Tooltip("인트로 타이틀이 끝난 뒤 페이드인할 페이즈별 UI (예: 목재 선택 캔버스). 컨트롤러 로직은 즉시 켜지되, 보이는 캔버스만 인트로 후에 노출한다. (에셋이 아닌 씬 컴포넌트라 씬 오브젝트 참조 가능)")]
+        public PostIntroReveal[] postIntroReveals;
+
+        [System.Serializable]
+        public class PostIntroReveal
+        {
+            [Tooltip("이 페이즈일 때 적용.")]
+            public ScenarioManager.ScenarioPhase phase;
+            [Tooltip("인트로 동안 alpha 0으로 숨겼다가 인트로 후 페이드인할 CanvasGroup (예: MaterialSelect_Canvas).")]
+            public CanvasGroup canvasGroup;
+            [Tooltip("인트로 후 함께 SetActive(true)할 오브젝트 (선택).")]
+            public GameObject[] alsoActivate;
+            [Tooltip("페이드인 시간(초).")]
+            public float fadeDuration = 0.4f;
+        }
+
+        private Coroutine _sequence;
+        private ScenarioManager.ScenarioPhase _currentDisplayPhase;
+
+        private void OnEnable()
+        {
+            ScenarioManager.OnPhaseChanged += HandlePhaseChanged;
+        }
+
+        private void OnDisable()
+        {
+            ScenarioManager.OnPhaseChanged -= HandlePhaseChanged;
+        }
+
+        private void HandlePhaseChanged(ScenarioManager.ScenarioPhase phase)
+        {
+            // 이전 페이즈의 가이드는 즉시 페이드아웃
+            if (guidePanel != null && guidePanel.gameObject.activeSelf) guidePanel.Hide();
+            if (_sequence != null) StopCoroutine(_sequence);
+
+            // 이전 페이즈의 전용 오버레이(목재 캔버스, 기둥 가이드 등)를 모두 숨김. 현재 페이즈 것은 인트로 후 다시 노출.
+            HideAllPostIntroReveals();
+
+            if (data == null) return;
+            var entry = data.Find(phase);
+            if (entry == null) return;
+
+            _currentDisplayPhase = phase;
+            _sequence = StartCoroutine(ShowSequence(entry));
+        }
+
+        private IEnumerator ShowSequence(PhaseIntroData.Entry entry)
+        {
+            // 1) 인트로 패널 — sprite 있으면 PNG로, 없으면 텍스트로
+            bool hasIntroContent = entry.introSprite != null || !(string.IsNullOrWhiteSpace(entry.title) && string.IsNullOrWhiteSpace(entry.body));
+            bool showIntro = !entry.skip && introPanel != null && hasIntroContent;
+            if (showIntro)
+            {
+                if (introShowDelay > 0f) yield return new WaitForSeconds(introShowDelay);
+                introPanel.Show(entry.title, entry.body, entry.introSprite);
+
+                float introTotal = introPanel.fadeInDuration + introPanel.holdDuration + introPanel.fadeOutDuration;
+                yield return new WaitForSeconds(introTotal);
+            }
+
+            // 1.5) 인트로 후 후속 UI 노출 (예: 목재 선택 캔버스 페이드인)
+            RevealPostIntro(entry.phase);
+
+            // 2) 인터랙션 가이드 패널 — sprite 있으면 PNG로, 없으면 텍스트로
+            bool hasGuideContent = entry.guideSprite != null || !string.IsNullOrWhiteSpace(entry.guideBody);
+            bool showGuide = !entry.skipGuide && guidePanel != null && hasGuideContent;
+            if (showGuide)
+            {
+                if (guideShowDelay > 0f) yield return new WaitForSeconds(guideShowDelay);
+                string actionLabel = string.IsNullOrWhiteSpace(entry.guideActionLabel)
+                    ? $"{entry.guideHeaderChip} 모션 설명"
+                    : entry.guideActionLabel;
+                guidePanel.Show(entry.title, entry.guideHeaderChip, entry.guideBody, actionLabel,
+                                entry.guideSprite, entry.actionSprite, entry.guideBoxOffset, entry.guideTitleSprite,
+                                !entry.hideGuideBox, entry.actionButtonOffset, entry.guideBoxBgSprite,
+                                entry.actionBubbleSprite, entry.connectorSprite);
+            }
+
+            _sequence = null;
+        }
+
+        private PostIntroReveal FindReveal(ScenarioManager.ScenarioPhase phase)
+        {
+            if (postIntroReveals == null) return null;
+            foreach (var r in postIntroReveals) if (r != null && r.phase == phase) return r;
+            return null;
+        }
+
+        private void HidePostIntroReveal(ScenarioManager.ScenarioPhase phase)
+        {
+            var r = FindReveal(phase);
+            if (r == null || r.canvasGroup == null) return;
+            r.canvasGroup.alpha = 0f;
+            r.canvasGroup.interactable = false;
+            r.canvasGroup.blocksRaycasts = false;
+        }
+
+        private void HideAllPostIntroReveals()
+        {
+            if (postIntroReveals == null) return;
+            foreach (var r in postIntroReveals)
+            {
+                if (r == null || r.canvasGroup == null) continue;
+                r.canvasGroup.alpha = 0f;
+                r.canvasGroup.interactable = false;
+                r.canvasGroup.blocksRaycasts = false;
+            }
+        }
+
+        private void RevealPostIntro(ScenarioManager.ScenarioPhase phase)
+        {
+            if (postIntroReveals == null) return;
+            // 한 페이즈에 여러 reveal 항목이 있을 수 있음 (예: SumaksaeSelect → 가이드 패널 + 선택 캔버스).
+            // 매칭되는 항목을 모두 페이드인한다.
+            foreach (var r in postIntroReveals)
+            {
+                if (r == null || r.phase != phase) continue;
+                if (r.alsoActivate != null)
+                    foreach (var go in r.alsoActivate) if (go != null) go.SetActive(true);
+                if (r.canvasGroup != null) StartCoroutine(FadeInCanvas(r.canvasGroup, r.fadeDuration));
+            }
+        }
+
+        private IEnumerator FadeInCanvas(CanvasGroup cg, float dur)
+        {
+            float t = 0f;
+            while (t < dur) { t += Time.deltaTime; cg.alpha = Mathf.Clamp01(dur <= 0f ? 1f : t / dur); yield return null; }
+            cg.alpha = 1f;
+            cg.interactable = true;
+            cg.blocksRaycasts = true;
+        }
+
+#if UNITY_EDITOR
+        [ContextMenu("Test Show Current Phase")]
+        private void TestShow()
+        {
+            if (ScenarioManager.Instance != null)
+                HandlePhaseChanged(ScenarioManager.Instance.CurrentPhase);
+        }
+#endif
+    }
+}

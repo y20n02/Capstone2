@@ -597,10 +597,11 @@ public class PillarPhaseController : MonoBehaviour
 
     void RestorePillarColor()
     {
-        _pillarScaleOutline?.Hide();
+        if (_pillarScaleOutline != null) _pillarScaleOutline.Hide();
         if (_pillarMat == null || _pillarColorProp == null) return;
         _pillarMat.SetColor(_pillarColorProp, _pillarOriginalColor);
-        _pillarRenderer?.SetPropertyBlock(null);
+        // Unity의 파괴된 오브젝트는 C# ?. 로 안 걸러지므로 명시적 != null 체크
+        if (_pillarRenderer != null) _pillarRenderer.SetPropertyBlock(null);
     }
 
     Renderer GetPillarBodyRenderer(Transform root)

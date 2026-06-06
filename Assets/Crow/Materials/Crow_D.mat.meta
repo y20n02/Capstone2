@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: ecc442738065ac0449cd3374ae00bb99
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 41315
+  packageName: Carrion Crow Animated
+  packageVersion: 4.0.1f2
+  assetPath: Assets/Crow/Materials/Crow_D.mat
+  uploadId: 71869

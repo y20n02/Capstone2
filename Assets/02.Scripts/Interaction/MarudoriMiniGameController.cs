@@ -117,9 +117,31 @@ namespace Hanok.Interaction
         public UnityEvent OnFail;
         public UnityEvent OnFinished;
 
+        [Header("── Hand Demo Video ──")]
+        [Tooltip("마루도리가 흔들리기 시작할 때 재생할 손동작 데모 영상. 비워두면 무시.")]
+        public Hanok.UI.MotionDemoVideo handDemoVideo;
+
+        [Header("── Retry & Birds ──")]
+        [Tooltip("실패 시 재도전 허용 최대 시도 횟수 (3 = 박수 3번까지 시도, 3번째도 실패면 자동 망치 보정으로 마무리).")]
+        public int maxAttempts = 3;
+        [Tooltip("성공 시 등장할 까치. 비행 끝나면 자동 비활성(deactivateOnArrive=true 권장).")]
+        public MagpieFlyToTarget magpieOnSuccess;
+        [Tooltip("실패 시 등장할 까마귀. 비행 끝나면 자동 비활성(deactivateOnArrive=true 권장).")]
+        public CrowFlyToTarget crowOnFail;
+        [Tooltip("실패 후 까마귀가 지나가고 다음 흔들림 재시작까지 대기 시간(초).")]
+        public float retryDelay = 1.2f;
+
         private bool _oscillating;
         private bool _judged;
         private bool _fixComplete;
+        private bool _wasLastSuccess;
+        private int _attempts;
+
+        [Header("── Retry Tuning ──")]
+        [Tooltip("실패 후 어긋난 위치에 머무는 시간(초). 까마귀 등장 직전.")]
+        public float failHoldDuration = 0.6f;
+        [Tooltip("실패 후 마루도리가 어긋난 위치 → 호버 위치로 다시 올라오는 시간(초).")]
+        public float retryRaiseDuration = 0.6f;
         private Vector3 _leftWorld, _rightWorld;
         private Vector3 _snapWorldPos;        // 정확한 최종 위치 (자동 캡처 or targetSnapPoint)
         private float _oscStartTime;
@@ -161,12 +183,26 @@ namespace Hanok.Interaction
                 t.gameObject.SetActive(false);
             }
 
+            // 까치/까마귀 초기화 — 인스펙터 위치를 home으로 캡처하기 위해 잠깐 활성→Awake 유도→비활성
+            // (씬에 active=false로 저장돼있으면 Awake가 안 불려서 _homePosition이 (0,0,0)이 되는 버그 방지)
+            if (magpieOnSuccess != null) {
+                if (!magpieOnSuccess.gameObject.activeSelf) magpieOnSuccess.gameObject.SetActive(true);
+                magpieOnSuccess.ResetToHome();
+                magpieOnSuccess.gameObject.SetActive(false);
+            }
+            if (crowOnFail != null) {
+                if (!crowOnFail.gameObject.activeSelf) crowOnFail.gameObject.SetActive(true);
+                crowOnFail.ResetToHome();
+                crowOnFail.gameObject.SetActive(false);
+            }
+
+            _attempts = 0;
             StartCoroutine(RunSequence());
         }
 
         IEnumerator RunSequence()
         {
-            // 1) 마루대공 적층 (카메라는 Start에 머무름)
+            // 1) 마루대공 적층
             if (marudaegongAnimator != null)
             {
                 bool stackDone = false;
@@ -184,27 +220,40 @@ namespace Hanok.Interaction
                 yield return new WaitForSeconds(cameraPan.preDelay + cameraPan.duration + 0.1f);
             }
 
-            // 3) 타겟 마루도리 SetActive(true) — 호버 위치에서 바로 등장
+            // 3) 타겟 마루도리 활성
             if (targetMarudori != null) targetMarudori.gameObject.SetActive(true);
 
-            // 4) 진동 시작
-            StartOscillation();
-            Debug.Log($"[MarudoriMiniGame] 진동 시작 — 박수/Space 대기 중 (clapDetector={(clapDetector != null ? "연결됨" : "null")})");
-
-            // 3) 박수 대기
-            while (!_judged)
+            // ── 시도 루프 ──
+            bool succeeded = false;
+            while (!succeeded)
             {
-                bool clapped = false;
-                if (useSpaceKeyAsClap && Input.GetKeyDown(KeyCode.Space)) clapped = true;
-                if (clapDetector != null && clapDetector.ConsumeClap()) clapped = true;
-                if (clapped) JudgeAndStop();
-                yield return null;
+                // 흔들림 시작 (매 시도마다 다시 호버 위치에서 좌우 진동)
+                StartOscillation();
+                Debug.Log($"[MarudoriMiniGame] 진동 시작 — 박수/Space 대기 중 (시도 {(_attempts + 1)}/{maxAttempts})");
+
+                // 박수 대기
+                _judged = false;
+                while (!_judged)
+                {
+                    bool clapped = false;
+                    if (useSpaceKeyAsClap && Input.GetKeyDown(KeyCode.Space)) clapped = true;
+                    if (clapDetector != null && clapDetector.ConsumeClap()) clapped = true;
+                    if (clapped) JudgeAndStop();
+                    yield return null;
+                }
+
+                // 시도 결과: _fixComplete가 true가 될 때까지(=SuccessSnap/RetryAfterCrow/FailCorrect 완료) 대기
+                _fixComplete = false;
+                while (!_fixComplete) yield return null;
+
+                // 성공이거나 최종실패(=망치 보정) 후엔 루프 탈출
+                bool finalReached = _attempts >= Mathf.Max(1, maxAttempts);
+                bool succeededThisRound = _wasLastSuccess;
+                if (succeededThisRound || finalReached) succeeded = true;
+                // 아니면(=중간 실패) RetryAfterCrow가 이미 마루도리를 호버 위치로 복귀시킨 상태 → 루프 다음 회차에서 StartOscillation
             }
 
-            // 4) Fix 코루틴(Success/Fail) 완료 대기
-            while (!_fixComplete) yield return null;
-
-            // 5) 카메라가 End 위치에서 머무는 시간 (다음 페이즈 카메라로 넘어가기 전 여유)
+            // 4) 카메라가 End 위치에서 머무는 시간 (다음 페이즈 카메라로 넘어가기 전 여유)
             if (advanceDelay > 0f) yield return new WaitForSeconds(advanceDelay);
             OnFinished?.Invoke();
             if (ScenarioManager.Instance != null) ScenarioManager.Instance.AdvancePhase();
@@ -221,6 +270,9 @@ namespace Hanok.Interaction
             targetMarudori.position = hoverPos;
             _oscStartTime = Time.time;
             _oscillating = true;
+
+            // 흔들림이 실제로 시작되는 이 시점에 손동작 데모 영상 재생 (인트로 직후가 아니라)
+            if (handDemoVideo != null) handDemoVideo.PlayDemo();
         }
 
         void Update()
@@ -237,19 +289,76 @@ namespace Hanok.Interaction
         {
             _judged = true;
             _oscillating = false;
+            _attempts++;
 
             // X축 거리만 판정 (Y는 호버 높이로 일정함)
             float dx = Mathf.Abs(targetMarudori.position.x - _snapWorldPos.x);
             bool success = dx <= successRadius;
-            Debug.Log($"[MarudoriMiniGame] 박수 감지 — X 오차={dx:F2}m, 성공범위={successRadius:F2}m → {(success ? "성공(까치)" : "실패(까마귀)")}");
+            bool finalAttempt = _attempts >= Mathf.Max(1, maxAttempts);
+            Debug.Log($"[MarudoriMiniGame] 시도 {_attempts}/{maxAttempts} — X 오차={dx:F2}m, 범위={successRadius:F2}m → {(success ? "성공(까치)" : (finalAttempt ? "최종실패(망치)" : "실패(까마귀, 재도전)"))}");
 
             if (success) StartCoroutine(SuccessSnap());
-            else StartCoroutine(FailCorrect());
+            else if (!finalAttempt) StartCoroutine(RetryAfterCrow());
+            else StartCoroutine(FailCorrect()); // 3번째도 실패 → 기존 망치 뚝딱뚝딱
+        }
+
+        /// <summary>실패(최종 아님) — 어긋난 위치로 낙하 → 잠시 머무름 → 까마귀 슉 → 호버 위치로 복귀.</summary>
+        IEnumerator RetryAfterCrow()
+        {
+            // 1) 박수 친 X 위치에서 그대로 어긋난 자리로 낙하 (FailCorrect 앞부분과 동일한 느낌)
+            Vector3 fromHover = targetMarudori.position;
+            Vector3 missedPos = new Vector3(fromHover.x, _snapWorldPos.y, _snapWorldPos.z);
+            float td = 0f;
+            while (td < dropDuration)
+            {
+                td += Time.deltaTime;
+                float u = Mathf.Clamp01(td / dropDuration);
+                targetMarudori.position = Vector3.Lerp(fromHover, missedPos, u * u);
+                yield return null;
+            }
+            targetMarudori.position = missedPos;
+
+            // 2) 어긋난 자리에 잠시 머무름 (관람객이 "아 안 맞았네" 느낌)
+            yield return new WaitForSeconds(failHoldDuration);
+
+            // 3) 까마귀 까악 + 슉
+            PlayClip(clipFailKkamagwi);
+            if (crowOnFail != null) {
+                crowOnFail.gameObject.SetActive(true);
+                crowOnFail.ResetToHome();
+                crowOnFail.BeginFly();
+            }
+            yield return new WaitForSeconds(retryDelay);
+            OnFail?.Invoke();
+
+            // 4) 마루도리를 다시 호버 위치(중앙 상공)로 부드럽게 올림
+            Vector3 fromDown = targetMarudori.position;
+            Vector3 hoverPos = _snapWorldPos + Vector3.up * oscillateHeight;
+            float tu = 0f;
+            float dur = Mathf.Max(0.01f, retryRaiseDuration);
+            while (tu < dur)
+            {
+                tu += Time.deltaTime;
+                float u = Mathf.Clamp01(tu / dur);
+                float eased = 1f - (1f - u) * (1f - u); // EaseOut
+                targetMarudori.position = Vector3.Lerp(fromDown, hoverPos, eased);
+                yield return null;
+            }
+            targetMarudori.position = hoverPos;
+
+            _wasLastSuccess = false;
+            _fixComplete = true; // RunSequence 루프가 다음 시도로 넘어가게
         }
 
         IEnumerator SuccessSnap()
         {
             PlayClip(clipSuccessKkachi);
+            // 성공 — 까치 슉
+            if (magpieOnSuccess != null) {
+                magpieOnSuccess.gameObject.SetActive(true);
+                magpieOnSuccess.ResetToHome();
+                magpieOnSuccess.BeginFly();
+            }
             // 위에서 정확한 위치로 부드럽게 떨어짐 (EaseIn 가속)
             Vector3 from = targetMarudori.position;
             float t = 0f;
@@ -267,12 +376,19 @@ namespace Hanok.Interaction
             yield return FadeInOthers();
 
             OnSuccess?.Invoke();
+            _wasLastSuccess = true;
             _fixComplete = true;
         }
 
         IEnumerator FailCorrect()
         {
             PlayClip(clipFailKkamagwi);
+            // 최종 실패 — 까마귀 슉 (망치 보정과 동시 진행)
+            if (crowOnFail != null) {
+                crowOnFail.gameObject.SetActive(true);
+                crowOnFail.ResetToHome();
+                crowOnFail.BeginFly();
+            }
 
             // 1) 어긋난 위치로 낙하 (X 어긋남 유지, Y만 내림)
             Vector3 fromHover = targetMarudori.position;
@@ -329,6 +445,7 @@ namespace Hanok.Interaction
             yield return FadeInOthers();
 
             OnFail?.Invoke();
+            _wasLastSuccess = false; // 최종 실패도 끝은 끝(루프 탈출)
             _fixComplete = true;
         }
 

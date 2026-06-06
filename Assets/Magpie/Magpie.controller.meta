@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: b56a1e4438a6d984ea3fca3395df11ee
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 244917
+  packageName: Magpie
+  packageVersion: 2020.3.0f1
+  assetPath: Assets/Magpie/Magpie.controller
+  uploadId: 557380

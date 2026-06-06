@@ -159,7 +159,8 @@ public class ScenarioManager : MonoBehaviour
         if (kb.minusKey.wasPressedThisFrame)  GoToPhaseIndex(10);
         if (kb.equalsKey.wasPressedThisFrame) GoToPhaseIndex(11);
         if (kb.backslashKey.wasPressedThisFrame) GoToPhaseIndex(12);
-        if (kb.spaceKey.wasPressedThisFrame)  AdvancePhase();
+        // Space는 마루도리(박수)/마루기와(망치) 입력으로 쓰이므로 그 페이즈에선 페이즈 점프 막음
+        if (kb.spaceKey.wasPressedThisFrame && !SpaceIsConsumedByPhase())  AdvancePhase();
 #else
         // 1~9 -> phase array index 0~8, 0 -> 9, - -> 10, = -> 11, \ -> 12
         for (int i = 0; i < 9; i++)
@@ -170,8 +171,16 @@ public class ScenarioManager : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Minus))     GoToPhaseIndex(10);
         if (Input.GetKeyDown(KeyCode.Equals))    GoToPhaseIndex(11);
         if (Input.GetKeyDown(KeyCode.Backslash)) GoToPhaseIndex(12);
-        if (Input.GetKeyDown(KeyCode.Space))     AdvancePhase();
+        // Space는 마루도리(박수)/마루기와(망치) 입력으로 쓰이므로 그 페이즈에선 페이즈 점프 막음
+        if (Input.GetKeyDown(KeyCode.Space) && !SpaceIsConsumedByPhase())     AdvancePhase();
 #endif
+    }
+
+    /// <summary>현재 페이즈가 Space 키를 자체 입력으로 쓰면 true (디버그 페이즈 점프 막음).</summary>
+    bool SpaceIsConsumedByPhase()
+    {
+        return CurrentPhase == ScenarioPhase.Marudori
+            || CurrentPhase == ScenarioPhase.MaruTile;
     }
 
     /// <summary>현재 단계의 다음 단계로 전환. 마지막 단계면 무시.</summary>

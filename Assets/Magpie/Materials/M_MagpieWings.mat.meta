@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 51c855f2105d9944699d93fad674384f
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 2100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 244917
+  packageName: Magpie
+  packageVersion: 2020.3.0f1
+  assetPath: Assets/Magpie/Materials/M_MagpieWings.mat
+  uploadId: 557380

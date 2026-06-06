@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: ee6f09bd5287d8b4f93993c027c643f9
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 244917
+  packageName: Magpie
+  packageVersion: 2020.3.0f1
+  assetPath: Assets/Magpie/Scripts/Magpie_LookAt.cs
+  uploadId: 557380

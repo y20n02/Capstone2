@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: 2fddbd0125b988540ae17ab446f8881c
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 244917
+  packageName: Magpie
+  packageVersion: 2020.3.0f1
+  assetPath: Assets/Magpie/Scripts/Magpie_Camera.cs
+  uploadId: 557380

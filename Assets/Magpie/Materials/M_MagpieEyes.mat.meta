@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 12c35b7dd8759214fbeebfc1b14befd6
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 2100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 244917
+  packageName: Magpie
+  packageVersion: 2020.3.0f1
+  assetPath: Assets/Magpie/Materials/M_MagpieEyes.mat
+  uploadId: 557380

@@ -43,6 +43,9 @@ namespace Hanok.Interaction
         [Tooltip("마스크 다운샘플 해상도. 작을수록 빠름.")]
         public int sampleResolution = 64;
 
+        [Tooltip("성공률 측정 시 가장자리 padding 비율 (0~0.3). 마우스 ray가 mesh 경계 밖이면 페인팅이 안 닿아 가장자리에 갈색이 남으므로, 측정에서 이 비율만큼 안쪽만 검사. 0.08 = 가장자리 8% 무시.")]
+        [Range(0f, 0.3f)] public float sampleEdgePadding = 0.08f;
+
         [Header("Fade")]
         [Tooltip("크로스페이드 진행 시간 (초). 굳는 느낌.")]
         public float fadeDuration = 3.0f;
@@ -50,8 +53,8 @@ namespace Hanok.Interaction
         [Tooltip("완성 후 굳기까지 대기 시간 (초).")]
         public float dryingDuration = 1.5f;
 
-        [Tooltip("PaintableWall fade-out 시 임시 머티리얼 색 (Shader Graph가 알파 지원 안 하므로 swap). 황토색이 자연스러움.")]
-        public Color paintableFadeColor = new Color(0.72f, 0.55f, 0.38f, 1f);
+        [Tooltip("PaintableWall fade-out 시 임시 머티리얼 색 (Shader Graph가 알파 지원 안 하므로 swap). 모래색 (Wall.mat BaseColor와 통일).")]
+        public Color paintableFadeColor = new Color(0.9245283f, 0.8445852f, 0.68467426f, 1f);
 
         [Header("Camera Switch (2단계 진입 시)")]
         [Tooltip("외벽 fade-in 직후 잠시 거쳐갈 중간 카메라 이름. 비워두면 스킵.")]
@@ -126,15 +129,25 @@ namespace Hanok.Interaction
             RenderTexture.ReleaseTemporary(tmp);
 
             // "칠해진 픽셀" = 색이 검정 이상 (R+G+B 합이 임계값 이상) — paintColor 와 무관하게 동작
+            // 가장자리 padding 영역은 제외(마우스/손 ray가 mesh 경계 밖이라 페인팅이 안 닿는 영역).
             var pixels = tex.GetPixels32();
-            int paintedCount = 0;
             const int channelSumThreshold = 30;  // 0~765, 약 12% 밝기 이상이면 칠해진 걸로
-            for (int i = 0; i < pixels.Length; i++)
+            int pad = Mathf.Clamp(Mathf.RoundToInt(res * Mathf.Clamp(sampleEdgePadding, 0f, 0.3f)), 0, res/2 - 1);
+            int x0 = pad, x1 = res - pad;
+            int y0 = pad, y1 = res - pad;
+            int paintedCount = 0, totalCount = 0;
+            for (int y = y0; y < y1; y++)
             {
-                int s = pixels[i].r + pixels[i].g + pixels[i].b;
-                if (s >= channelSumThreshold) paintedCount++;
+                int rowStart = y * res;
+                for (int x = x0; x < x1; x++)
+                {
+                    var p = pixels[rowStart + x];
+                    int s = p.r + p.g + p.b;
+                    if (s >= channelSumThreshold) paintedCount++;
+                    totalCount++;
+                }
             }
-            _currentProgress = (float)paintedCount / pixels.Length;
+            _currentProgress = totalCount > 0 ? (float)paintedCount / totalCount : 0f;
             DestroyImmediate(tex);
 
             if (logProgress) Debug.Log($"[WallPlasterCompletion] progress={_currentProgress:F3}");

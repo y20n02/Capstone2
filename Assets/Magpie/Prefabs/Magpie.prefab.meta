@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: 09d19ea4fa972e7418f5ea08e1583bf6
+PrefabImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 244917
+  packageName: Magpie
+  packageVersion: 2020.3.0f1
+  assetPath: Assets/Magpie/Prefabs/Magpie.prefab
+  uploadId: 557380

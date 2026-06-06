@@ -159,6 +159,12 @@ namespace Hanok.Interaction
         [Tooltip("화면 고정 UI Text (Screen Space - Overlay Canvas 안에 둠). 우선순위 높음.")]
         public Text countdownLabelUI;
         [TextArea] public string introText = "박자에 맞춰\n양쪽 끝을 동시에 망치질!";
+        [Tooltip("인트로 규칙 안내를 텍스트 대신 이 이미지로 표시 (예: 창방타이틀텍스트 PNG). 셋되면 introText 대신 이 이미지를 introMessageDuration 동안 표시.")]
+        public UnityEngine.UI.Image introTitleImage;
+        [Tooltip("3,2,1 카운트다운을 텍스트 대신 이미지로. [0]=숫자1, [1]=숫자2, [2]=숫자3 오브젝트(각각 layer+main 포함). 셋되면 숫자 텍스트 대신 사용.")]
+        public GameObject[] countdownNumberImages;
+        [Tooltip("'시작!' 을 텍스트 대신 이미지로. 셋되면 goText 대신 이 오브젝트를 표시.")]
+        public GameObject goImage;
         public string goText = "시작!";
 
         [Header("Debug")]
@@ -303,6 +309,26 @@ namespace Hanok.Interaction
             if (countdownLabel != null) countdownLabel.text = s;
         }
 
+        private void ShowCountdownNumber(int n)
+        {
+            // 카운트다운 캔버스 켜고 텍스트는 비움 → 숫자 이미지만 표시
+            if (countdownLabelUI != null)
+            {
+                if (countdownLabelUI.transform.parent != null) countdownLabelUI.transform.parent.gameObject.SetActive(true);
+                else countdownLabelUI.gameObject.SetActive(true);
+                countdownLabelUI.text = "";
+            }
+            if (countdownNumberImages != null)
+                for (int i = 0; i < countdownNumberImages.Length; i++)
+                    if (countdownNumberImages[i] != null) countdownNumberImages[i].SetActive((i + 1) == n);
+        }
+
+        private void HideCountdownNumbers()
+        {
+            if (countdownNumberImages != null)
+                foreach (var go in countdownNumberImages) if (go != null) go.SetActive(false);
+        }
+
 #if UNITY_EDITOR
         [ContextMenu("Create Countdown UI Canvas")]
         private void CreateCountdownUICanvas()
@@ -355,27 +381,51 @@ namespace Hanok.Interaction
 
         private IEnumerator IntroCountdownRoutine()
         {
-            // 1) 풀스크린 메인카메라로 규칙 안내
+            // 1) 풀스크린 메인카메라로 규칙 안내 (이미지 셋되면 이미지, 없으면 텍스트)
             SetSplitViewActive(false);
-            SetLabel(introText);
+            if (introTitleImage != null)
+            {
+                introTitleImage.transform.parent.gameObject.SetActive(true);
+                introTitleImage.gameObject.SetActive(true);
+            }
+            else SetLabel(introText);
             yield return new WaitForSeconds(introMessageDuration);
-            SetLabel("");
+            if (introTitleImage != null)
+            {
+                introTitleImage.gameObject.SetActive(false);
+                introTitleImage.transform.parent.gameObject.SetActive(false);
+            }
+            else SetLabel("");
 
             // 2) 풀스크린 → 2분할 페이드 전환 (검정 페이드 중 카메라 swap)
             yield return StartCoroutine(FadeToSplitRoutine(true));
             yield return new WaitForSeconds(splitTransitionPause);
 
-            // 3) 3, 2, 1
+            // 3) 3, 2, 1 (이미지 셋되면 이미지, 없으면 텍스트)
+            bool useNumImages = countdownNumberImages != null && countdownNumberImages.Length >= 3;
             for (int n = 3; n >= 1; n--)
             {
-                SetLabel(n.ToString());
+                if (useNumImages) ShowCountdownNumber(n);
+                else SetLabel(n.ToString());
                 yield return new WaitForSeconds(countdownStepDuration);
             }
+            HideCountdownNumbers();
 
-            // 4) 시작!
-            SetLabel(goText);
+            // 4) 시작! (이미지 셋되면 이미지, 없으면 텍스트)
+            if (goImage != null)
+            {
+                if (countdownLabelUI != null)
+                {
+                    if (countdownLabelUI.transform.parent != null) countdownLabelUI.transform.parent.gameObject.SetActive(true);
+                    else countdownLabelUI.gameObject.SetActive(true);
+                    countdownLabelUI.text = "";
+                }
+                goImage.SetActive(true);
+            }
+            else SetLabel(goText);
             yield return new WaitForSeconds(goLabelDuration);
-            SetLabel("");
+            if (goImage != null) goImage.SetActive(false);
+            else SetLabel("");
 
             // 5) 게임 시작
             _introDone = true;
