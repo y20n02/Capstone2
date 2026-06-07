@@ -161,6 +161,33 @@ namespace Hanok.UI
             cg.blocksRaycasts = true;
         }
 
+        /// <summary>
+        /// 외부(그림 스냅 등)에서 현재 페이즈의 후속 reveal UI(차경 창틀 가이드 등 canvasGroup)를 페이드아웃한다.
+        /// alsoActivate(손 입력/고스트핸드)는 유지한다. 인자 없는 UnityEvent에 연결 가능.
+        /// </summary>
+        public void HideCurrentReveal()
+        {
+            HideReveal(_currentDisplayPhase);
+        }
+
+        /// <summary>지정 페이즈의 reveal canvasGroup을 페이드아웃.</summary>
+        public void HideReveal(ScenarioManager.ScenarioPhase phase)
+        {
+            var r = FindReveal(phase);
+            if (r != null && r.canvasGroup != null)
+                StartCoroutine(FadeOutCanvas(r.canvasGroup, r.fadeDuration));
+        }
+
+        private IEnumerator FadeOutCanvas(CanvasGroup cg, float dur)
+        {
+            float start = cg.alpha;
+            float t = 0f;
+            while (t < dur) { t += Time.deltaTime; cg.alpha = Mathf.Lerp(start, 0f, dur <= 0f ? 1f : t / dur); yield return null; }
+            cg.alpha = 0f;
+            cg.interactable = false;
+            cg.blocksRaycasts = false;
+        }
+
 #if UNITY_EDITOR
         [ContextMenu("Test Show Current Phase")]
         private void TestShow()
