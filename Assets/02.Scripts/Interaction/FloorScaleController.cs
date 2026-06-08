@@ -321,6 +321,7 @@ public class FloorScaleController : MonoBehaviour
 
     private void Update()
     {
+        if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
         // 와이어 색에 따라 망치 토글 가드 갱신 — 빨간색(범위 밖)이면 toggle 금지.
         if (hammerModeController != null)
             hammerModeController.SetCanToggle(IsInLockRange());

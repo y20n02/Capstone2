@@ -95,6 +95,7 @@ namespace Hanok.Interaction
 
         void Update()
         {
+            if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
             if (_completed || target == null) return;
 
             bool bothOpen = HasBothOpenHandsNear(target.position, maxHandDistance);

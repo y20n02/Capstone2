@@ -559,6 +559,7 @@ namespace Hanok.Interaction
 
         private void Update()
         {
+            if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
             if (_completed) return;
 
             // 손이 한 번이라도 잡혀야 시작 (페이즈 진입 직후 손 없으면 박자 안 시작)

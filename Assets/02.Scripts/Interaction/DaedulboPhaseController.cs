@@ -119,6 +119,7 @@ namespace Hanok.Interaction
 
         private void LateUpdate()
         {
+            if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
             if (!_phaseActive || targetBeam == null) return;
             if (!targetBeam.gameObject.activeInHierarchy) return; // 공개 전 대기
 

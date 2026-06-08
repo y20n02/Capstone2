@@ -64,6 +64,13 @@ namespace Hanok.UI
         /// </summary>
         public static event System.Action<ScenarioManager.ScenarioPhase> OnIntroFinished;
 
+        /// <summary>
+        /// 인트로 타이틀(중앙 패널)이 떠 있는 동안 true. 각 페이즈 입력 컨트롤러가
+        /// Update 맨 앞에서 이 값을 확인해, true면 손 모션 입력을 무시하면 된다.
+        /// (인트로 동안 손을 시각적으로 숨기는 SetHandsHiddenForIntro와 동기화됨)
+        /// </summary>
+        public static bool IsIntroActive { get; private set; }
+
         private void OnEnable()
         {
             ScenarioManager.OnPhaseChanged += HandlePhaseChanged;
@@ -72,6 +79,7 @@ namespace Hanok.UI
         private void OnDisable()
         {
             ScenarioManager.OnPhaseChanged -= HandlePhaseChanged;
+            IsIntroActive = false;
             // 비활성화 도중 인트로 숨김이 남아있지 않도록 복구 (이미 찾아둔 경우에만).
             if (handHide != null) handHide.SetIntroHide(false);
         }
@@ -83,6 +91,7 @@ namespace Hanok.UI
         /// </summary>
         private void SetHandsHiddenForIntro(bool hidden)
         {
+            IsIntroActive = hidden; // 입력 게이트 — 인트로 타이틀 동안 모션 입력 차단
             if (handHide == null) handHide = FindAnyObjectByType<Hanok.Camera.HandHideDuringCameraBlend>();
             if (handHide != null) handHide.SetIntroHide(hidden);
         }

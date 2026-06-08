@@ -283,6 +283,7 @@ public class PillarPhaseController : MonoBehaviour
 
     void Update()
     {
+        if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
         // 와이어 색에 따라 망치 토글 가드 갱신 — 높이 범위 밖이면 toggle 금지.
         if (hammerModeController != null)
             hammerModeController.SetCanToggle(IsHeightValid());

@@ -49,6 +49,7 @@ public class LeapHandSwipeDetector : MonoBehaviour
 
     private void Update()
     {
+        if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
         if (Time.time - _lastTriggerTime < cooldown) return;
         if (leapProvider == null) return;
         Frame frame = leapProvider.CurrentFrame;

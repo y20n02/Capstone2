@@ -117,6 +117,7 @@ namespace Hanok.Interaction
 
         void LateUpdate()
         {
+            if (Hanok.UI.PhaseIntroController.IsIntroActive) { if (_isPainting) SetPainting(false); SetVisible(false); return; } // 인트로 동안 칠/브러시 차단
             if (!TryGetHand(out var hand))
             {
                 if (hideWhenNoHand) SetVisible(false);

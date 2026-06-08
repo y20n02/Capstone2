@@ -16,6 +16,10 @@ namespace Hanok.Managers
         [Tooltip("로드할 씬 이름. Build Settings 에 등록되어 있어야 함.")]
         public string targetSceneName = "custom";
 
+        [Header("Timing")]
+        [Tooltip("페이드 시작 전 대기(초). 차경 풍경을 잠시 감상시키는 등의 용도. 0이면 즉시 페이드.")]
+        public float preDelay = 0f;
+
         [Header("Fade")]
         public float fadeDuration = 1.5f;
         public Color fadeColor = Color.black;
@@ -34,6 +38,8 @@ namespace Hanok.Managers
         IEnumerator FadeAndLoad()
         {
             EnsureFadeImage();
+
+            if (preDelay > 0f) yield return new WaitForSeconds(preDelay); // 감상 등 대기 (페이드 이미지는 alpha 0이라 투명)
 
             // alpha 0 → 1
             Color start = fadeColor; start.a = 0f;

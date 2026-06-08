@@ -211,6 +211,7 @@ namespace Hanok.Interaction
 
         private void Update()
         {
+            if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
             if (_phase == Phase.Rotating)
             {
                 if (useSwipeStepRotation)
