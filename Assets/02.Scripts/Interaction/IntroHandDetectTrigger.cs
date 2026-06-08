@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.Events;
 using Leap;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Phase 1 (인트로) 전용 트리거.
@@ -18,6 +21,13 @@ public class IntroHandDetectTrigger : MonoBehaviour
 
     [Tooltip("손이 중간에 사라지면 타이머 리셋")]
     public bool resetOnHandLost = true;
+
+    [Tooltip("스캔 완료 시 자동으로 AdvancePhase 호출. onScanComplete 리스너(예: HanokStackController)가 완료 연출 후 직접 진행하는 경우 false로 두면, 즉시 넘어가 완료 UI를 건너뛰는 문제를 막는다.")]
+    public bool autoAdvanceOnComplete = true;
+
+    [Header("마우스 시뮬레이션 (립모션 없이 테스트)")]
+    [Tooltip("립모션 손이 없을 때, 마우스 왼쪽 버튼을 누르고 있으면 '손 있음'으로 간주한다. 누르고 있는 동안 스캔 진행 → scanDuration 만큼 유지하면 완료.")]
+    public bool mouseFallback = true;
 
     [Header("이벤트")]
     [Tooltip("손이 처음 감지되어 스캔이 시작될 때 1회 호출 (스캔 이펙트 ON)")]
@@ -51,10 +61,14 @@ public class IntroHandDetectTrigger : MonoBehaviour
 
     void Update()
     {
-        if (completed || leapProvider == null) return;
+        if (completed) return;
 
-        bool handPresent = leapProvider.CurrentFrame != null
-                           && leapProvider.CurrentFrame.Hands.Count > 0;
+        bool leapHand = leapProvider != null
+                        && leapProvider.CurrentFrame != null
+                        && leapProvider.CurrentFrame.Hands.Count > 0;
+
+        // 립모션 손이 없으면 마우스 좌클릭 홀드로 대체 (시연/테스트용)
+        bool handPresent = leapHand || (mouseFallback && IsMouseHeld());
 
         if (handPresent)
         {
@@ -72,10 +86,15 @@ public class IntroHandDetectTrigger : MonoBehaviour
                 completed = true;
                 onScanComplete?.Invoke();
 
-                if (ScenarioManager.Instance != null)
-                    ScenarioManager.Instance.AdvancePhase();
-                else
-                    Debug.LogWarning("[IntroHandDetectTrigger] ScenarioManager.Instance 없음");
+                // 완료 연출을 담당하는 리스너(HanokStackController 등)가 있으면 autoAdvanceOnComplete=false로 두고,
+                // 그쪽이 'Complete!' 표시 후 직접 AdvancePhase 한다. 여기서 즉시 넘기면 완료 UI를 건너뜀.
+                if (autoAdvanceOnComplete)
+                {
+                    if (ScenarioManager.Instance != null)
+                        ScenarioManager.Instance.AdvancePhase();
+                    else
+                        Debug.LogWarning("[IntroHandDetectTrigger] ScenarioManager.Instance 없음");
+                }
             }
         }
         else
@@ -87,6 +106,15 @@ public class IntroHandDetectTrigger : MonoBehaviour
                 onScanReset?.Invoke();
             }
         }
+    }
+
+    // 마우스 왼쪽 버튼 홀드 여부 (Old/New Input System 모두 대응)
+    bool IsMouseHeld()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Mouse.current != null) return Mouse.current.leftButton.isPressed;
+#endif
+        return Input.GetMouseButton(0);
     }
 
     // 진행 상황 (0~1) — 프로그레스 바 UI 등에서 참조 가능
