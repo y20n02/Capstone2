@@ -24,6 +24,9 @@ public class LeapHandMarker : MonoBehaviour
     GameObject[] _leftTips = new GameObject[5];
     GameObject[] _rightTips = new GameObject[5];
 
+    // 손 숨김 컨트롤러 — 페이즈 인트로 타이틀/카메라 전환 동안 마커도 함께 숨기기 위해 참조.
+    Hanok.Camera.HandHideDuringCameraBlend _handHide;
+
     void Awake()
     {
         if (leapProvider == null) leapProvider = FindObjectOfType<LeapProvider>();
@@ -35,6 +38,8 @@ public class LeapHandMarker : MonoBehaviour
             _leftTips[i] = CreateMarker("LeftFingerTip_" + i, leftColor, fingerTipSize);
             _rightTips[i] = CreateMarker("RightFingerTip_" + i, rightColor, fingerTipSize);
         }
+
+        _handHide = FindAnyObjectByType<Hanok.Camera.HandHideDuringCameraBlend>();
     }
 
     GameObject CreateMarker(string name, Color color, float size)
@@ -59,11 +64,17 @@ public class LeapHandMarker : MonoBehaviour
     void LateUpdate()
     {
         if (leapProvider == null) return;
+
+        // 손 숨김 구간(페이즈 인트로 타이틀/카메라 전환 등)에는 마커도 숨긴다.
+        if (_handHide != null && _handHide.HandsCurrentlyHidden)
+        {
+            HideAllMarkers();
+            return;
+        }
+
         var frame = leapProvider.CurrentFrame;
 
-        _leftPalm.SetActive(false);
-        _rightPalm.SetActive(false);
-        for (int i = 0; i < 5; i++) { _leftTips[i].SetActive(false); _rightTips[i].SetActive(false); }
+        HideAllMarkers();
 
         foreach (var hand in frame.Hands)
         {
@@ -81,6 +92,13 @@ public class LeapHandMarker : MonoBehaviour
 
             // 손바닥 마커만 (Ultraleap 6.x API 호환)
         }
+    }
+
+    void HideAllMarkers()
+    {
+        _leftPalm.SetActive(false);
+        _rightPalm.SetActive(false);
+        for (int i = 0; i < 5; i++) { _leftTips[i].SetActive(false); _rightTips[i].SetActive(false); }
     }
 
     void UpdateMarkerColor(GameObject go, Color c)

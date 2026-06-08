@@ -56,6 +56,12 @@ namespace Hanok.UI
         private Coroutine _sequence;
         private ScenarioManager.ScenarioPhase _currentDisplayPhase;
 
+        /// <summary>
+        /// 인트로 타이틀 시퀀스가 끝나(또는 인트로가 없어) 후속 UI를 노출하는 순간 발생.
+        /// 차경 계절 그림/창틀 등장 같은 페이즈 연출 트리거에 사용. 인자는 끝난 페이즈.
+        /// </summary>
+        public static event System.Action<ScenarioManager.ScenarioPhase> OnIntroFinished;
+
         private void OnEnable()
         {
             ScenarioManager.OnPhaseChanged += HandlePhaseChanged;
@@ -126,6 +132,9 @@ namespace Hanok.UI
 
             // 1.5) 인트로 후 후속 UI 노출 (예: 목재 선택 캔버스 페이드인)
             RevealPostIntro(entry.phase);
+
+            // 인트로 타이틀이 끝나는 순간 — 페이즈 연출 트리거 (차경: 4계절 그림 + 창틀 등장)
+            OnIntroFinished?.Invoke(entry.phase);
 
             // 2) 인터랙션 가이드 패널 — sprite 있으면 PNG로, 없으면 텍스트로
             bool hasGuideContent = entry.guideSprite != null || !string.IsNullOrWhiteSpace(entry.guideBody);

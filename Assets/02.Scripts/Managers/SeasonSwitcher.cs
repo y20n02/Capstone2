@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
@@ -77,6 +78,16 @@ public class SeasonSwitcher : MonoBehaviour
     [Tooltip("그림 스냅 시 다른 계절 그림들을 페이드아웃으로 숨긴다.")]
     public bool hideOtherPaintingsOnSnap = true;
 
+    [Header("창틀 프레임 (WindowFrame)")]
+    [Tooltip("그림 맞추는 창틀 UI(WindowFrame)의 CanvasGroup. 그림 4개와 함께 페이드인, 그림 스냅 시 함께 페이드아웃. 비워두면 미사용.")]
+    public CanvasGroup windowFrame;
+    [Tooltip("WindowFrame 페이드인 시간(초). 그림 페이드인과 맞춤.")]
+    public float windowFrameFadeInDuration = 1.2f;
+
+    [Header("그림 등장 효과")]
+    [Tooltip("ON이면 계절 그림 페이드인 시 마법 입자 효과를 끄고 알파 페이드만 한다.")]
+    public bool disablePaintingEntranceParticles = true;
+
     [Header("디버그")]
     public bool logTransitions = true;
 
@@ -91,17 +102,38 @@ public class SeasonSwitcher : MonoBehaviour
     readonly List<KeyValuePair<PaintingFrame, UnityEngine.Events.UnityAction>> _handlers
         = new List<KeyValuePair<PaintingFrame, UnityEngine.Events.UnityAction>>();
 
-    System.Collections.IEnumerator Start()
+    bool _initialRevealDone;
+    Coroutine _windowFrameRoutine;
+
+    void OnEnable()
+    {
+        // 페이즈 인트로 타이틀이 끝나는 순간을 받아 그림+창틀을 띄운다.
+        Hanok.UI.PhaseIntroController.OnIntroFinished += HandleIntroFinished;
+    }
+
+    void OnDisable()
+    {
+        Hanok.UI.PhaseIntroController.OnIntroFinished -= HandleIntroFinished;
+    }
+
+    IEnumerator Start()
     {
         // 그림별 onSnapped 리스너 등록
         RegisterPaintingHandlers();
 
+        // 계절 그림 등장 입자 효과 on/off 적용
+        ApplyEntranceParticleSetting();
+
         if (deactivateAllGroupsOnStart)
             DeactivateAllGroups();
+
+        // 창틀(WindowFrame)은 꺼진(alpha 0) 상태로 시작 — 그림과 함께 등장
+        InitWindowFrameHidden();
 
         if (startDelay > 0f)
             yield return new WaitForSeconds(startDelay);
 
+        // fadeInAllPaintingsOnStart=true면 즉시(테스트용), false면 인트로 타이틀 종료 후 등장.
         if (fadeInAllPaintingsOnStart)
             FadeInAllPaintings();
     }
@@ -112,6 +144,33 @@ public class SeasonSwitcher : MonoBehaviour
         foreach (var kv in _handlers)
             if (kv.Key != null) kv.Key.onSnapped.RemoveListener(kv.Value);
         _handlers.Clear();
+    }
+
+    /// <summary>페이즈 인트로 타이틀이 끝나면 호출 — 차경 페이즈일 때 그림+창틀을 띄운다.</summary>
+    void HandleIntroFinished(ScenarioManager.ScenarioPhase phase)
+    {
+        if (phase != ScenarioManager.ScenarioPhase.BorrowedScenery) return;
+        if (_initialRevealDone) return;
+        if (logTransitions) Debug.Log("[SeasonSwitcher] 인트로 타이틀 종료 → 4계절 그림 + 창틀 등장");
+        FadeInAllPaintings();
+    }
+
+    /// <summary>계절 그림들의 페이드인 입자 효과를 설정대로 끈다.</summary>
+    void ApplyEntranceParticleSetting()
+    {
+        if (!disablePaintingEntranceParticles || entries == null) return;
+        foreach (var e in entries)
+            if (e != null && e.painting != null) e.painting.playEntranceParticles = false;
+    }
+
+    /// <summary>창틀(WindowFrame)을 보이지 않는(alpha 0) 상태로 둔다. 오브젝트는 활성 유지(페이드 가능).</summary>
+    void InitWindowFrameHidden()
+    {
+        if (windowFrame == null) return;
+        if (!windowFrame.gameObject.activeSelf) windowFrame.gameObject.SetActive(true);
+        windowFrame.alpha = 0f;
+        windowFrame.interactable = false;
+        windowFrame.blocksRaycasts = false;
     }
 
     IHandInputSource _selHand;
@@ -240,20 +299,30 @@ public class SeasonSwitcher : MonoBehaviour
             }
     }
 
-    /// <summary>모든 계절 그림을 깨워 동시에 띄운다 (AwaitingGrab).</summary>
+    /// <summary>모든 계절 그림을 깨워 동시에 띄운다 (AwaitingGrab). 창틀도 함께 페이드인.</summary>
     public void FadeInAllPaintings()
     {
+        _initialRevealDone = true;
         _grabbed = false;
         SeasonChosen = false;
-        if (entries == null) return;
-        foreach (var e in entries)
+        if (entries != null)
+            foreach (var e in entries)
+            {
+                if (e == null || e.painting == null) continue;
+                if (!e.painting.gameObject.activeSelf)
+                    e.painting.gameObject.SetActive(true);
+                e.painting.BeginFadeIn();
+            }
+
+        // 창틀(WindowFrame)도 그림과 함께 서서히 등장
+        if (windowFrame != null)
         {
-            if (e == null || e.painting == null) continue;
-            if (!e.painting.gameObject.activeSelf)
-                e.painting.gameObject.SetActive(true);
-            e.painting.BeginFadeIn();
+            if (_windowFrameRoutine != null) StopCoroutine(_windowFrameRoutine);
+            _windowFrameRoutine = StartCoroutine(
+                FadeCanvasGroupAlpha(windowFrame, windowFrame.alpha, 1f, windowFrameFadeInDuration));
         }
-        if (logTransitions) Debug.Log("[SeasonSwitcher] 4계절 그림 모두 페이드인");
+
+        if (logTransitions) Debug.Log("[SeasonSwitcher] 4계절 그림 + 창틀 페이드인");
     }
 
     bool _grabbed;
@@ -295,6 +364,13 @@ public class SeasonSwitcher : MonoBehaviour
         {
             // 연출 대상 없으면 그림만 페이드아웃
             if (entry != null && entry.painting != null) entry.painting.BeginFadeOut();
+        }
+
+        // 2.5) 창틀(WindowFrame)을 스냅된 그림이 사라질 때 같이 페이드아웃
+        if (windowFrame != null && entry != null)
+        {
+            if (_windowFrameRoutine != null) StopCoroutine(_windowFrameRoutine);
+            _windowFrameRoutine = StartCoroutine(FadeOutWindowFrameWithPainting(entry.painting));
         }
 
         // 3) 나머지 계절 그림 숨김
@@ -364,6 +440,50 @@ public class SeasonSwitcher : MonoBehaviour
             foreach (var go in e.groupObjects)
                 if (go != null) go.SetActive(false);
         }
+    }
+
+    // ──────────────────────────────────────────
+    // 창틀(WindowFrame) 페이드
+    // ──────────────────────────────────────────
+
+    /// <summary>스냅된 그림이 실제로 사라지기 시작하면(BeginFadeOut) 창틀을 한번에(즉시) 제거.</summary>
+    IEnumerator FadeOutWindowFrameWithPainting(PaintingFrame snapped)
+    {
+        if (windowFrame == null) yield break;
+
+        // 연출 지연(postSnapHold 등) 후 그림이 BeginFadeOut() 되어 FadingOut 상태가 될 때까지 대기
+        float guard = 0f;
+        while (snapped != null
+               && snapped.CurrentState != PaintingFrame.State.FadingOut
+               && snapped.CurrentState != PaintingFrame.State.Done
+               && guard < 12f)
+        {
+            guard += Time.deltaTime;
+            yield return null;
+        }
+
+        // 그림이 사라지기 시작하는 순간 창틀은 서서히가 아니라 한번에(즉시) 사라진다.
+        windowFrame.alpha = 0f;
+        windowFrame.interactable = false;
+        windowFrame.blocksRaycasts = false;
+        _windowFrameRoutine = null;
+    }
+
+    /// <summary>CanvasGroup 알파를 from→to로 dur초 동안 보간.</summary>
+    IEnumerator FadeCanvasGroupAlpha(CanvasGroup cg, float from, float to, float dur)
+    {
+        if (cg == null) yield break;
+        cg.alpha = from;
+        float t = 0f;
+        float d = Mathf.Max(0.0001f, dur);
+        while (t < d)
+        {
+            t += Time.deltaTime;
+            cg.alpha = Mathf.Lerp(from, to, t / d);
+            yield return null;
+        }
+        cg.alpha = to;
+        _windowFrameRoutine = null;
     }
 
     // ──────────────────────────────────────────

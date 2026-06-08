@@ -1,99 +1,235 @@
+using System.Collections;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.Video;
 using Hanok.UI;
 
 namespace Hanok.Interaction
 {
     /// <summary>
-    /// 기단 페이즈 진행에 따라 안내 UI(액션 안내문 PNG + 손동작 영상)를 단계별로 교체한다.
+    /// 망치 가이드 연출 오케스트레이터 (페이드 시퀀스). 기단/기둥 공용.
+    /// 안내 버블(ActionButton / Hammer_wait / Hammer_swing)은 각자 CanvasGroup으로 페이드,
+    /// 모션영상은 단일 영상 객체(해당 페이즈의 HandVideo)를 클립 교체로 재사용한다.
     ///
     /// 흐름:
-    ///  1) 기단 페이즈 진입 → 기본 안내 (FloorScaleController 가이드)
-    ///  2) tier가 triggerTier(기본 2) 이상 도달 → "손을 펴고 기다리면 망치를…" 안내 + Hammer_summon 영상 1회
-    ///  3) 망치 모드 ON(망치가 손에 등장) → "지금 이대로 고정하려면 망치를 세 번…" 안내 + Hammer_swing 영상 3회
+    ///  1) base : ActionButton + 기본 모션영상 (MotionDemoVideo가 reveal 후 자동 재생, 트리거 전까지 반복)
+    ///  2) 트리거(기단=tier≥triggerCount, 기둥=조절 횟수≥triggerCount) :
+    ///        ActionButton + 기본영상 페이드아웃 → Hammer_wait + 망치소환영상 페이드인 → 1회 재생
+    ///        (1회 재생 끝나거나 망치 등장하면) 페이드아웃
+    ///  3) 망치 등장(HammerModeController.IsHammerMode) :
+    ///        Hammer_swing + 망치질영상 페이드인 → 1회 재생 (또는 swingEnd 신호) → 같이 페이드아웃
+    ///
+    /// 트리거 소스 (둘 중 연결된 것 사용):
+    ///  - 기단: FloorScaleController.onTierChanged
+    ///  - 기둥: PillarPhaseController.onScaleAdjusted (stage2) + onScaleLocked (3타 확정 → swing 페이드아웃)
     /// </summary>
     [DisallowMultipleComponent]
     public class AdaptationHammerCue : MonoBehaviour
     {
-        [Header("Source Controllers")]
+        [Header("Source Controllers (연결된 것 사용)")]
+        [Tooltip("기단: 이 컨트롤러의 onTierChanged로 stage2 트리거.")]
         public FloorScaleController floor;
+        [Tooltip("기둥: 이 컨트롤러의 onScaleAdjusted로 stage2, onScaleLocked(3타 확정)로 swing 페이드아웃.")]
+        public PillarPhaseController pillar;
         public HammerModeController hammerMode;
+        [Tooltip("이 값 이상 도달 시 망치 소환 단계로 전환 (기단=tier, 기둥=조절 횟수).")]
+        public int triggerCount = 2;
 
-        [Header("Targets")]
-        [Tooltip("AdaptationGuidePanel/ActionButton/ActionImage의 Image (안내문 PNG 표시).")]
-        public Image actionImage;
-        [Tooltip("AdaptationHandVideo의 MotionDemoVideo (영상 + 페이드 처리).")]
-        public MotionDemoVideo demoVideo;
+        [Header("모션영상 (단일 영상 객체 재사용)")]
+        [Tooltip("기본 모션영상. 트리거 시 비활성화하고 클립을 교체해 망치 영상으로 재사용.")]
+        public MotionDemoVideo videoMotion;
+        [Tooltip("비워두면 videoMotion.player 사용.")]
+        public VideoPlayer videoPlayer;
+        [Tooltip("영상 페이드용 CanvasGroup. 비워두면 videoMotion.canvasGroup 사용.")]
+        public CanvasGroup videoGroup;
 
-        [Header("Stage 2 — Tier 도달 (망치 소환 안내)")]
-        public Sprite tier2Sprite;
-        public VideoClip tier2Clip;
-        [Tooltip("Stage 2 영상 재생 횟수 (기본 1회).")]
-        public int tier2PlayCount = 1;
-        [Tooltip("이 tier 이상 도달 시 Stage 2로 전환.")]
-        public int triggerTier = 2;
+        [Header("안내 버블 CanvasGroup")]
+        [Tooltip("기본 안내(ActionButton)의 CanvasGroup.")]
+        public CanvasGroup baseActionGroup;
+        [Tooltip("Hammer_wait(\"손을 펴고 기다리면…\")의 CanvasGroup.")]
+        public CanvasGroup waitGroup;
+        [Tooltip("Hammer_swing(\"망치를 세 번 휘둘러…\")의 CanvasGroup.")]
+        public CanvasGroup swingGroup;
 
-        [Header("Stage 3 — 망치 등장 (망치질 안내)")]
-        public Sprite hammerSwingSprite;
-        public VideoClip hammerSwingClip;
-        [Tooltip("Stage 3 영상 재생 횟수 (기본 3회).")]
-        public int hammerSwingPlayCount = 3;
+        [Header("망치 클립")]
+        [Tooltip("망치 소환(기다리기) 영상 — Hammer_summon.")]
+        public VideoClip summonClip;
+        [Tooltip("망치질(스윙) 영상 — Hammer_swing.")]
+        public VideoClip swingClip;
+
+        [Header("타이밍")]
+        public float fadeDuration = 0.4f;
+        [Tooltip("단계 사이 짧은 간격(초).")]
+        public float betweenHold = 0.1f;
+
+        [Header("Base")]
+        [Tooltip("트리거 전까지 기본 영상이 사라지지 않고 반복되도록 한다(playCount를 크게).")]
+        public bool loopBaseUntilTrigger = true;
 
         [Header("Debug")]
         public bool logTransitions = false;
 
-        private bool _stage2Shown;
-        private bool _stage3Shown;
-        private bool _prevHammerMode;
+        private bool _started;
+        private bool _videoEnded;
+        private bool _hammerAppeared;
+        private bool _swingComplete;
 
         private void OnEnable()
         {
-            _stage2Shown = false;
-            _stage3Shown = false;
-            _prevHammerMode = false;
-            if (floor != null) floor.onTierChanged.AddListener(HandleTierChanged);
+            ResolveRefs();
+            _started = false;
+            _videoEnded = false;
+            _hammerAppeared = false;
+            _swingComplete = false;
+
+            // 재진입 대비: base 영상 컴포넌트 복구 + 트리거 전까지 반복
+            if (videoMotion != null)
+            {
+                videoMotion.enabled = true;
+                if (loopBaseUntilTrigger) videoMotion.playCount = 1000000;
+            }
+
+            // 망치 버블은 시작 시 숨김 (base만 보이게)
+            SetGroupInstant(waitGroup, 0f, false);
+            SetGroupInstant(swingGroup, 0f, false);
+
+            if (floor != null)
+            {
+                floor.onTierChanged.RemoveListener(OnCountChanged);
+                floor.onTierChanged.AddListener(OnCountChanged);
+            }
+            if (pillar != null)
+            {
+                pillar.onScaleAdjusted.RemoveListener(OnCountChanged);
+                pillar.onScaleAdjusted.AddListener(OnCountChanged);
+                pillar.onScaleLocked.RemoveListener(OnSwingComplete);
+                pillar.onScaleLocked.AddListener(OnSwingComplete);
+            }
+            if (hammerMode != null)
+            {
+                hammerMode.onEnterHammerMode.RemoveListener(OnHammerAppear);
+                hammerMode.onEnterHammerMode.AddListener(OnHammerAppear);
+            }
+            if (videoPlayer != null)
+            {
+                videoPlayer.loopPointReached -= OnVideoEnd;
+                videoPlayer.loopPointReached += OnVideoEnd;
+            }
         }
 
         private void OnDisable()
         {
-            if (floor != null) floor.onTierChanged.RemoveListener(HandleTierChanged);
+            if (floor != null) floor.onTierChanged.RemoveListener(OnCountChanged);
+            if (pillar != null)
+            {
+                pillar.onScaleAdjusted.RemoveListener(OnCountChanged);
+                pillar.onScaleLocked.RemoveListener(OnSwingComplete);
+            }
+            if (hammerMode != null) hammerMode.onEnterHammerMode.RemoveListener(OnHammerAppear);
+            if (videoPlayer != null) videoPlayer.loopPointReached -= OnVideoEnd;
+            StopAllCoroutines();
         }
 
-        private void Update()
+        private void ResolveRefs()
         {
-            // Stage 3 — 망치 모드 ON 시 (망치가 손에 등장) — Stage 2를 거친 뒤에만 발화
-            if (hammerMode != null)
+            if (videoMotion != null)
             {
-                bool hm = hammerMode.IsHammerMode;
-                if (hm && !_prevHammerMode && _stage2Shown && !_stage3Shown)
-                {
-                    _stage3Shown = true;
-                    Show("Stage 3 (망치질)", hammerSwingSprite, hammerSwingClip, hammerSwingPlayCount);
-                }
-                _prevHammerMode = hm;
+                if (videoPlayer == null)
+                    videoPlayer = videoMotion.player != null ? videoMotion.player : videoMotion.GetComponent<VideoPlayer>();
+                if (videoGroup == null)
+                    videoGroup = videoMotion.canvasGroup != null ? videoMotion.canvasGroup : videoMotion.GetComponent<CanvasGroup>();
             }
         }
 
-        private void HandleTierChanged(int tier)
+        private void OnCountChanged(int count)
         {
-            if (!_stage2Shown && tier >= triggerTier)
-            {
-                _stage2Shown = true;
-                Show("Stage 2 (망치 소환)", tier2Sprite, tier2Clip, tier2PlayCount);
-            }
+            if (_started || count < triggerCount) return;
+            _started = true;
+            if (logTransitions) Debug.Log($"[AdaptationHammerCue] count {count} 도달 → 망치 시퀀스 시작");
+            StartCoroutine(Sequence());
         }
 
-        private void Show(string label, Sprite sprite, VideoClip clip, int playCount)
+        private void OnHammerAppear() { _hammerAppeared = true; }
+        private void OnSwingComplete() { _swingComplete = true; }
+        private void OnVideoEnd(VideoPlayer vp) { _videoEnded = true; }
+
+        private bool HammerOn => _hammerAppeared || (hammerMode != null && hammerMode.IsHammerMode);
+
+        private IEnumerator Sequence()
         {
-            if (logTransitions) Debug.Log($"[AdaptationHammerCue] {label}");
-            if (actionImage != null && sprite != null) actionImage.sprite = sprite;
-            if (demoVideo != null)
+            // base 영상 컴포넌트 인계 (자동 재생/페이드 중단)
+            if (videoMotion != null) videoMotion.enabled = false;
+
+            // 1) base 페이드아웃 (기본 영상 + ActionButton)
+            yield return Fade(new[] { videoGroup, baseActionGroup }, 0f);
+            if (betweenHold > 0f) yield return new WaitForSeconds(betweenHold);
+
+            // 2) 망치 소환(기다리기) — Hammer_wait + 소환영상 1회 (망치 등장 시 조기 종료)
+            if (logTransitions) Debug.Log("[AdaptationHammerCue] Stage 2 (망치 소환)");
+            yield return PlayClipOnce(summonClip, waitGroup, () => HammerOn);
+
+            // 3) 망치 등장 대기 (아직 안 떴으면)
+            while (!HammerOn) yield return null;
+            if (betweenHold > 0f) yield return new WaitForSeconds(betweenHold);
+
+            // 4) 망치질 — Hammer_swing + 스윙영상 1회 (3타 확정 onScaleLocked 시 조기 종료) → 같이 페이드아웃
+            if (logTransitions) Debug.Log("[AdaptationHammerCue] Stage 3 (망치질)");
+            yield return PlayClipOnce(swingClip, swingGroup, () => _swingComplete);
+        }
+
+        /// <summary>클립을 1회 재생 — 영상+버블 페이드인 → (재생 종료 또는 extraBreak) → 페이드아웃.</summary>
+        private IEnumerator PlayClipOnce(VideoClip clip, CanvasGroup bubble, System.Func<bool> extraBreak)
+        {
+            _videoEnded = false;
+            if (videoPlayer != null)
             {
-                if (clip != null && demoVideo.player != null) demoVideo.player.clip = clip;
-                demoVideo.playCount = Mathf.Max(1, playCount);
-                demoVideo.PlayDemo();
+                videoPlayer.isLooping = false;
+                if (clip != null) videoPlayer.clip = clip;
+                videoPlayer.frame = 0;
+                videoPlayer.Play();
             }
+
+            // 영상 + 버블 페이드인
+            yield return Fade(new[] { videoGroup, bubble }, 1f);
+
+            // 1회 재생 종료(또는 extraBreak) 대기
+            while (!_videoEnded)
+            {
+                if (extraBreak != null && extraBreak()) break;
+                yield return null;
+            }
+
+            // 영상 + 버블 페이드아웃
+            yield return Fade(new[] { videoGroup, bubble }, 0f);
+            if (videoPlayer != null) videoPlayer.Stop();
+        }
+
+        private IEnumerator Fade(CanvasGroup[] groups, float target)
+        {
+            float dur = Mathf.Max(0.0001f, fadeDuration);
+            int n = groups.Length;
+            var starts = new float[n];
+            for (int i = 0; i < n; i++) starts[i] = groups[i] != null ? groups[i].alpha : target;
+
+            float t = 0f;
+            while (t < dur)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / dur);
+                for (int i = 0; i < n; i++)
+                    if (groups[i] != null) groups[i].alpha = Mathf.Lerp(starts[i], target, u);
+                yield return null;
+            }
+            bool on = target > 0.5f;
+            for (int i = 0; i < n; i++)
+                if (groups[i] != null) { groups[i].alpha = target; groups[i].interactable = on; groups[i].blocksRaycasts = on; }
+        }
+
+        private void SetGroupInstant(CanvasGroup g, float alpha, bool on)
+        {
+            if (g == null) return;
+            g.alpha = alpha;
+            g.interactable = on;
+            g.blocksRaycasts = on;
         }
     }
 }

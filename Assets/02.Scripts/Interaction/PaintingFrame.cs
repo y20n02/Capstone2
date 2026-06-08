@@ -80,6 +80,8 @@ public class PaintingFrame : MonoBehaviour
     public float fadeInDuration = 1.2f;
     [Tooltip("그림 사라지는 시간 (초)")]
     public float fadeOutDuration = 0.8f;
+    [Tooltip("페이드인 시 마법 입자 효과를 재생한다. 끄면 입자 없이 알파 페이드만 (차경 계절 그림 등).")]
+    public bool playEntranceParticles = true;
 
     [Header("Held 추적")]
     [Tooltip("위치 추적 부드러움 (0=즉시, 1=고정)")]
@@ -435,7 +437,8 @@ public class PaintingFrame : MonoBehaviour
         _idleStartRot = transform.rotation;
 
         // 마법 효과 — 빛 입자가 외곽에서 그림 중심으로 모임 (ParticleSystem 기반)
-        StartCoroutine(MagicEntranceFxAdvanced(fadeInDuration));
+        if (playEntranceParticles)
+            StartCoroutine(MagicEntranceFxAdvanced(fadeInDuration));
 
         float elapsed = 0f;
         while (elapsed < fadeInDuration)

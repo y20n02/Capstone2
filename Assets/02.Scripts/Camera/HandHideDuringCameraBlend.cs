@@ -31,6 +31,12 @@ namespace Hanok.Camera
         private readonly List<GameObject> _hidden = new List<GameObject>();
         private bool _isHidden;
 
+        /// <summary>
+        /// 현재 손이 숨겨진 상태인지 (인트로 타이틀 표시 / 카메라 전환 / 강제 숨김 중 하나라도 활성).
+        /// 런타임 생성 마커처럼 hideRoots로 못 끄는 부가 손 시각화(LeapHandMarker)가 이 값을 참조해 함께 숨는다.
+        /// </summary>
+        public bool HandsCurrentlyHidden => _isHidden;
+
         // 외부(자동 연출 페이즈 등)에서 카메라 블렌드와 무관하게 손을 계속 숨기고 싶을 때.
         private bool _forceHide;
 
@@ -49,9 +55,8 @@ namespace Hanok.Camera
 
         private void LateUpdate()
         {
-            if (brain == null) return;
-
-            bool blending = brain.IsBlending;
+            // brain이 없어도(이 씬처럼 Cinemachine 미사용) ForceHide/IntroHide는 계속 강제해야 한다.
+            bool blending = brain != null && brain.IsBlending;
 
             // 아주 짧은 컷(블렌드 시간 < 임계값)은 무시.
             if (blending && minBlendDurationToHide > 0f)
@@ -66,7 +71,9 @@ namespace Hanok.Camera
 
             if (shouldHide)
             {
-                if (!_isHidden) BeginHide();
+                // 한 번만 끄는 게 아니라 숨김 구간 동안 매 프레임 강제 —
+                // HandVisibilityFixer 등 다른 스크립트가 손을 다시 켜도 계속 꺼지도록.
+                EnforceHidden();
             }
             else if (_isHidden)
             {
@@ -86,7 +93,7 @@ namespace Hanok.Camera
             // 즉시 반영 (다음 LateUpdate 기다리지 않고)
             if (hide)
             {
-                if (!_isHidden) BeginHide();
+                EnforceHidden();
             }
             // 인트로 숨김이 아직 살아있으면 복구하지 않음 (다른 숨김 소스 존중).
             else if (_isHidden && !_introHide && (brain == null || !brain.IsBlending))
@@ -113,7 +120,7 @@ namespace Hanok.Camera
             // 즉시 반영 (다음 LateUpdate 기다리지 않고)
             if (hide)
             {
-                if (!_isHidden) BeginHide();
+                EnforceHidden();
             }
             // ForceHide/카메라 블렌드가 아직 손을 숨기려 하면 복구하지 않음.
             else if (_isHidden && !_forceHide && (brain == null || !brain.IsBlending))
@@ -122,10 +129,11 @@ namespace Hanok.Camera
             }
         }
 
-        private void BeginHide()
+        // 숨김 대상을 매 프레임 강제로 끈다(이미 꺼졌으면 그대로 둠). 누가 다시 켜도 다음 LateUpdate에서 재차 끈다.
+        private void EnforceHidden()
         {
+            bool firstTime = !_isHidden;
             _isHidden = true;
-            _hidden.Clear();
 
             if (hideRoots != null)
             {
@@ -133,11 +141,11 @@ namespace Hanok.Camera
                 {
                     if (go == null || !go.activeSelf) continue;
                     go.SetActive(false);
-                    _hidden.Add(go);
+                    if (!_hidden.Contains(go)) _hidden.Add(go);
                 }
             }
 
-            if (logTransitions) Debug.Log($"[HandHide] 카메라 전환 시작 — 손 숨김 ({_hidden.Count}개)");
+            if (firstTime && logTransitions) Debug.Log($"[HandHide] 손 숨김 시작 ({_hidden.Count}개)");
         }
 
         private void EndHide()

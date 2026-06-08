@@ -33,7 +33,23 @@ namespace Hanok.Interaction
         [Tooltip("HammerModeController — 망치 모드 ON 상태에서 사용자가 망치 swing 시 카운트.")]
         public HammerModeController hammerModeController;
 
-        [Header("Rotation Input")]
+        [Header("Swipe Step Rotation")]
+        [Tooltip("ON: 손을 좌우로 스와이프해 주두를 돌린다. 정답은 snapAngleStep 간격 4방향(0·90·180·270) 중 아무 하나. OFF면 아래 '(레거시) 연속 회전'.")]
+        public bool useSwipeStepRotation = true;
+        [Tooltip("정답까지 필요한 스와이프 횟수. 시작은 정답 사이 정중앙(snapAngleStep/2 = 45도)이고, 매 스와이프 그 1/N(예: 2회면 22.5도)씩 회전해 딱 N번째에 정답에 도달한다. 그 전 횟수에서는 스냅 범위 밖.")]
+        public int swipesToAlign = 2;
+        [Tooltip("스와이프로 인정할 손바닥 최소 수평 속도(m/s).")]
+        public float swipeMinXSpeed = 0.6f;
+        [Tooltip("수평 속도가 수직/깊이 속도의 몇 배 이상이어야 스와이프로 인정(오작동 방지).")]
+        public float swipeHorizontalDominance = 1.3f;
+        [Tooltip("스와이프 1회 처리 후 다음 스와이프까지 쿨다운(초). 한 손짓이 여러 번으로 중복 카운트되는 것을 막는다.")]
+        public float swipeCooldown = 0.45f;
+        [Tooltip("마지막 스와이프 후 이 시간(초) 동안 입력이 없으면 방향 잠금이 풀려 다음엔 어느 방향이든 새로 시작할 수 있다. 그 전까지는 직전과 반대 방향(손 되돌리는 움직임)을 무시해 제자리 왕복을 막는다.")]
+        public float swipeDirectionResetTime = 0.8f;
+        [Tooltip("스와이프 1회의 회전 애니메이션 시간(초). 딱 끊기는 느낌.")]
+        public float swipeRotateDuration = 0.18f;
+
+        [Header("Rotation Input (레거시 연속 회전 — useSwipeStepRotation=OFF일 때만)")]
         [Tooltip("OFF면 손이 어디 있든 좌우 움직임만 감지. ON이면 targetJudu 근처에 있어야 함.")]
         public bool requireHandNear = false;
         [Tooltip("requireHandNear=ON일 때 사용. 손이 이 거리 안에 있어야 회전 입력 인정.")]
@@ -124,6 +140,12 @@ namespace Hanok.Interaction
         private float _lastHammerSwingTime = -999f;
         private bool _wasHammerDown;
         private const float HammerSwingDebounce = 0.6f;
+        // 스와이프 스텝 회전 상태
+        private bool _swipeRotating;     // 회전 애니메이션 진행 중
+        private float _swipeStepDeg = 22.5f; // 런타임 계산: 스와이프 1회 회전량 = (snapAngleStep/2)/swipesToAlign
+        private int _lastSwipeCountThisRun;  // 이번 페이즈에서 인정된 스와이프 횟수(디버그 로그용)
+        private float _lastSwipeTime = -999f;
+        private int _lastSwipeSign;      // 직전 스와이프 방향(+1 오른쪽 / -1 왼쪽). 0이면 방향 잠금 없음.
 
         private void Awake()
         {
@@ -143,6 +165,10 @@ namespace Hanok.Interaction
             _wasNearTarget = false;
             _hammerTapCount = 0;
             _wasHammerDown = false;
+            _swipeRotating = false;
+            _lastSwipeTime = -999f;
+            _lastSwipeSign = 0;
+            _lastSwipeCountThisRun = 0;
             EnsureTargetIsNotInOthers();
             SetOthersVisible(false);
             if (targetJudu != null)
@@ -154,9 +180,14 @@ namespace Hanok.Interaction
                 targetJudu.localPosition = useFittedPoseAsFinal
                     ? _targetJuduStartLocalPos + insertStartOffset
                     : _targetJuduStartLocalPos;
-                targetJudu.localRotation = useInitialRotationOffset
-                    ? _targetJuduStartLocalRot * Quaternion.Euler(0f, initialRotationOffsetY, 0f)
-                    : _targetJuduStartLocalRot;
+                // 정답은 snapAngleStep 간격 4방향(0·90·180·270 …). 시작은 그 정중앙(가장 안 맞는 위치)으로 틀어 둔다.
+                float startOffsetY = useSwipeStepRotation
+                    ? snapAngleStep * 0.5f                                  // 90도 간격의 절반 = 45도(어느 정답과도 안 맞는 시작)
+                    : (useInitialRotationOffset ? initialRotationOffsetY : 0f);
+                // 스와이프 1회 회전량 = 시작 오프셋 / 횟수 → swipesToAlign번째에 정확히 정답 도달(예: 45/2 = 22.5도)
+                _swipeStepDeg = (snapAngleStep * 0.5f) / Mathf.Max(1, swipesToAlign);
+                targetJudu.localRotation =
+                    _targetJuduStartLocalRot * Quaternion.Euler(0f, startOffsetY, 0f);
             }
             // 처음엔 망치 토글 비활성 — 스냅 후 활성
             if (hammerToggleUI != null) hammerToggleUI.SetActive(false);
@@ -180,7 +211,15 @@ namespace Hanok.Interaction
 
         private void Update()
         {
-            if (_phase == Phase.Rotating) UpdateRotation();
+            if (_phase == Phase.Rotating)
+            {
+                if (useSwipeStepRotation)
+                {
+                    UpdateSwipeStepRotation(); // 회전 입력만 담당
+                    CheckRangeSnap();          // 스냅 판정은 매 프레임 독립적으로
+                }
+                else UpdateRotation();
+            }
             else if (_phase == Phase.HammerMode) UpdateHammerInput();
         }
 
@@ -230,6 +269,102 @@ namespace Hanok.Interaction
                 _holdTimer += Time.deltaTime;
                 if (_holdTimer >= snapHoldTime)
                 {
+                    TriggerSnap();
+                }
+            }
+            else
+            {
+                _holdTimer = 0f;
+            }
+        }
+
+        // ── 회전 입력 (스와이프 스텝) ────────────────────────────
+        // 손을 한 번 좌우로 스와이프할 때마다 _swipeStepDeg(= 시작오프셋/swipesToAlign)만큼 딱 끊어 회전한다.
+        // 회전만 담당하고 스냅 판정은 하지 않는다(→ 스냅은 CheckRangeSnap이 매 프레임 독립 처리).
+        // 손을 원위치로 되돌리는 '반대 방향' 움직임은 무시해 제자리 왕복을 막는다.
+        private void UpdateSwipeStepRotation()
+        {
+            if (targetJudu == null || _swipeRotating) return;
+
+            var hand = FindUserHand();
+            if (hand == null) { _lastSwipeSign = 0; return; } // 손 사라지면 방향 잠금 해제
+
+            // 마지막 스와이프 후 한참 입력이 없으면 방향 잠금 해제(다음엔 어느 방향이든 새로 시작 가능)
+            if (_lastSwipeSign != 0 && Time.time - _lastSwipeTime > swipeDirectionResetTime)
+                _lastSwipeSign = 0;
+
+            if (Time.time - _lastSwipeTime < swipeCooldown) return;
+
+            Vector3 vel = hand.PalmVelocity;
+            float speedX = Mathf.Abs(vel.x);
+            if (speedX < swipeMinXSpeed) return;
+
+            float speedYZ = Mathf.Max(Mathf.Abs(vel.y), Mathf.Abs(vel.z));
+            bool horizontalDominant = speedYZ < 0.01f || speedX / speedYZ >= swipeHorizontalDominance;
+            if (!horizontalDominant) return;
+
+            int sign = vel.x > 0f ? +1 : -1;                      // 손 미는 방향
+
+            // 직전 스와이프와 반대 방향 = 손을 되돌리는 동작 → 무시 (제자리 왕복 방지)
+            if (_lastSwipeSign != 0 && sign != _lastSwipeSign) return;
+
+            float deltaDeg = -sign * _swipeStepDeg;               // 손 방향에 따라 한 스텝(±)
+            _lastSwipeTime = Time.time;
+            _lastSwipeSign = sign;
+            if (logTransitions) Debug.Log($"[JuduPhaseController] 스와이프 {_lastSwipeCountThisRun + 1}회 sign={sign} Δ{deltaDeg:F1}° → 회전");
+            _lastSwipeCountThisRun++;
+            StartCoroutine(SwipeRotateStep(deltaDeg));
+        }
+
+        // 스와이프 1회 = _swipeStepDeg 만큼 부드럽게 회전(애니메이션만).
+        private IEnumerator SwipeRotateStep(float deltaDeg)
+        {
+            _swipeRotating = true;
+            _holdTimer = 0f; // 회전이 시작되면 스냅 홀드 타이머 리셋
+            Quaternion fromRot = targetJudu.localRotation;
+            Quaternion toRot = fromRot * Quaternion.Euler(0f, deltaDeg, 0f);
+
+            float dur = Mathf.Max(0.01f, swipeRotateDuration);
+            float e = 0f;
+            while (e < dur)
+            {
+                e += Time.deltaTime;
+                float t = Mathf.Clamp01(e / dur);
+                float et = 1f - (1f - t) * (1f - t); // ease-out
+                targetJudu.localRotation = Quaternion.Slerp(fromRot, toRot, et);
+                yield return null;
+            }
+            targetJudu.localRotation = toRot;
+            _swipeRotating = false;
+            if (logTransitions)
+            {
+                float cy = targetJudu.localEulerAngles.y;
+                Debug.Log($"[JuduPhaseController] 회전완료 currentY={cy:F1}° (가까운 정답 {GetNearestValidSnapAngle(cy):F1}°, diff {Mathf.Abs(Mathf.DeltaAngle(cy, GetNearestValidSnapAngle(cy))):F1}°)");
+            }
+        }
+
+        // ── 스냅 판정 (회전과 독립, 매 프레임) ────────────────────
+        // 현재 각도가 90도 간격 4방향(0·90·180·270) 중 '가장 가까운 정답' ±snapTolerance 범위에
+        // 들어와 snapHoldTime 동안 머물면 스냅 → 다음 단계. 네 방향 중 아무 하나라도 맞으면 정답.
+        private void CheckRangeSnap()
+        {
+            if (_phase != Phase.Rotating || targetJudu == null) return;
+            if (_swipeRotating) { _holdTimer = 0f; return; } // 회전 애니메이션 중엔 판정 보류
+
+            float currentY = targetJudu.localEulerAngles.y;
+            float targetY = GetNearestValidSnapAngle(currentY); // 4방향 중 가장 가까운 정답
+            float diff = Mathf.Abs(Mathf.DeltaAngle(currentY, targetY));
+
+            bool nearNow = diff <= nearThreshold;
+            if (nearNow && !_wasNearTarget && hintSound != null) hintSound.Play();
+            _wasNearTarget = nearNow;
+
+            if (diff <= Mathf.Max(1f, snapTolerance))
+            {
+                _holdTimer += Time.deltaTime;
+                if (_holdTimer >= snapHoldTime)
+                {
+                    if (logTransitions) Debug.Log($"[JuduPhaseController] 스냅 범위 진입 diff={diff:F1}° ≤ {Mathf.Max(1f, snapTolerance):F1}° (hold {snapHoldTime:F2}s) → 스냅!");
                     TriggerSnap();
                 }
             }
