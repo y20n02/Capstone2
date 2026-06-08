@@ -121,6 +121,10 @@ public class MaterialSelectController : MonoBehaviour
     public Text[] categoryRailLabels = new Text[3];
     public Text[] optionNameLabels = new Text[3];
 
+    [Tooltip("목재 옵션 라벨 PNG 스케일 (수막새는 1.0 고정). 라벨이 커 보일 때 줄이는 용도.")]
+    [Range(0.3f, 1.5f)]
+    public float woodOptionLabelScale = 0.8f;
+
     [Header("Reference UI Style")]
     [Tooltip("Optional font applied to generated uGUI Text. Drag a .ttf/.otf imported as Font here.")]
     public Font uiFont;
@@ -797,6 +801,7 @@ public class MaterialSelectController : MonoBehaviour
                                   && cat.options[i] != null
                                   && !string.IsNullOrEmpty(cat.options[i].optionName);
                 optionNameLabels[i].text = hasOptionName ? cat.options[i].optionName : "";
+                if (hasOptionName) ApplyOptionLabelSprite(i, cat.categoryName, cat.options[i].optionName, false);
             }
         }
 
@@ -962,6 +967,8 @@ public class MaterialSelectController : MonoBehaviour
 
             bool selected = i == selectedIndex;
             Sprite sprite = GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, selected);
+            // 옵션 라벨(텍스트) 자리 PNG도 함께 swap (수막새 idle/selected)
+            ApplyOptionLabelSprite(i, cat.categoryName, cat.options[i].optionName, selected);
             if (sprite == null) continue;
 
             thumbnailImages[i].sprite = sprite;
@@ -1165,17 +1172,68 @@ public class MaterialSelectController : MonoBehaviour
     {
         if (string.IsNullOrEmpty(optionName)) return null;
 
-        if (optionName.Contains("느티")) return LoadFigmaSprite("wood_zelkova");
-        if (optionName.Contains("밤")) return LoadFigmaSprite("wood_chestnut");
-        if (optionName.Contains("소나")) return LoadFigmaSprite("wood_pine");
-
         string suffix = selected ? "selected" : "idle";
+
+        if (optionName.Contains("느티")) return LoadFigmaSprite($"wood_zelkova_{suffix}");
+        if (optionName.Contains("밤")) return LoadFigmaSprite($"wood_chestnut_{suffix}");
+        if (optionName.Contains("소나")) return LoadFigmaSprite($"wood_pine_{suffix}");
 
         if (optionName.Contains("연화")) return LoadFigmaSprite($"sumaksae_yeonhwa_{suffix}");
         if (optionName.Contains("보상")) return LoadFigmaSprite($"sumaksae_bosanghwa_{suffix}");
         if (optionName.Contains("대원사")) return LoadFigmaSprite($"sumaksae_daewonsa_{suffix}");
 
         return null;
+    }
+
+    /// <summary>옵션 라벨(텍스트 대신 표시할 PNG) sprite. 수막새 카테고리만 PNG 사용, 나머지는 null(= Text 그대로).</summary>
+    private static Sprite GetMaterialOptionLabelSprite(string categoryName, string optionName, bool selected)
+    {
+        if (string.IsNullOrEmpty(optionName)) return null;
+        string suffix = selected ? "selected" : "idle";
+        if (optionName.Contains("느티")) return LoadFigmaSprite($"wood_zelkova_label_{suffix}");
+        if (optionName.Contains("밤")) return LoadFigmaSprite($"wood_chestnut_label_{suffix}");
+        if (optionName.Contains("소나")) return LoadFigmaSprite($"wood_pine_label_{suffix}");
+        if (optionName.Contains("연화")) return LoadFigmaSprite($"sumaksae_yeonhwa_label_{suffix}");
+        if (optionName.Contains("보상")) return LoadFigmaSprite($"sumaksae_bosanghwa_label_{suffix}");
+        if (optionName.Contains("대원사")) return LoadFigmaSprite($"sumaksae_daewonsa_label_{suffix}");
+        return null;
+    }
+
+    /// <summary>OptionLabel_X 의 자식 'LabelImage'를 통해 PNG로 라벨 표시. sprite가 null이면 Text 활성 유지.</summary>
+    void ApplyOptionLabelSprite(int index, string categoryName, string optionName, bool selected)
+    {
+        if (optionNameLabels == null || index >= optionNameLabels.Length || optionNameLabels[index] == null) return;
+        var labelText = optionNameLabels[index];
+        var t = labelText.transform;
+        var imgT = t.Find("LabelImage");
+        if (imgT == null) return; // 자식 없으면 Text만
+        var labelImage = imgT.GetComponent<UnityEngine.UI.Image>();
+        if (labelImage == null) return;
+
+        Sprite s = GetMaterialOptionLabelSprite(categoryName, optionName, selected);
+        if (s != null)
+        {
+            labelImage.sprite = s;
+            labelImage.enabled = true;
+            labelImage.preserveAspect = true;
+            // 부모 OptionLabel 영역에 stretch + preserveAspect로 비율 유지하며 fit
+            var rt = labelImage.rectTransform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            // 목재 라벨만 축소(수막새는 1.0). 박스에 fit된 결과를 중심 기준 스케일.
+            bool isWood = !string.IsNullOrEmpty(categoryName) && categoryName.Contains("목재");
+            float scale = isWood ? woodOptionLabelScale : 1f;
+            rt.localScale = new Vector3(scale, scale, 1f);
+            labelText.enabled = false;
+        }
+        else
+        {
+            labelImage.enabled = false;
+            labelText.enabled = true;
+        }
     }
 
     private static Sprite LoadFigmaSprite(string resourceName)

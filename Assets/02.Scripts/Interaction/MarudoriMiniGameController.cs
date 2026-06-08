@@ -116,6 +116,8 @@ namespace Hanok.Interaction
         public UnityEvent OnSuccess;
         public UnityEvent OnFail;
         public UnityEvent OnFinished;
+        [Tooltip("타겟 마루도리가 화면에 등장한 직후 발화 (RunSequence에서 SetActive(true) 시점).")]
+        public UnityEvent onMarudoriAppeared;
 
         [Header("── Hand Demo Video ──")]
         [Tooltip("마루도리가 흔들리기 시작할 때 재생할 손동작 데모 영상. 비워두면 무시.")]
@@ -222,6 +224,7 @@ namespace Hanok.Interaction
 
             // 3) 타겟 마루도리 활성
             if (targetMarudori != null) targetMarudori.gameObject.SetActive(true);
+            onMarudoriAppeared?.Invoke();
 
             // ── 시도 루프 ──
             bool succeeded = false;
