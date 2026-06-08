@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="_바닥" data-name="바닥" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1922 1082">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: #fff;
+        stroke: #fff;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 2px;
+      }
+    </style>
+  </defs>
+  <path class="cls-1" d="M413.15,907.65c34.56,0,69.12.09,103.68-.05,11.03-.04,21.91.09,33.02-.07,2.32-.03,4.45.12,6.69.12,29.71,0,59.41,0,89.12,0h709.43c16.32,0,32.66.41,48.97-.19,7.35-.27,14.81-.34,22.06-.24,9.97.13,20.01.29,30.01.36,27.79.2,55.59.06,83.38.1,1.46,0,3.02-.52,4.41.41"/>
+</svg>
