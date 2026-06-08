@@ -2,13 +2,16 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
+using Leap;
 
 namespace Hanok.Interaction
 {
     /// <summary>
     /// 망치 모드 토글 컨트롤러.
-    /// 버튼 OnClick → ToggleHammerMode() 호출 → 망치 비주얼/감지기 활성, 다른 인터랙션 비활성.
-    /// 한 번 더 누르면 원상복구. 다른 컴포넌트들을 직접 참조하지 않고 인스펙터 리스트로만 다루기 때문에
+    /// 손 펴고 유지(기본) 또는 버튼 OnClick → 망치 모드 ON → 망치 비주얼/감지기 활성, 다른 인터랙션 비활성.
+    /// 손-펴기 홀드(토르 스타일): enableOpenHandHold가 켜져 있으면, 손을 쭉 펴서(open palm)
+    /// openHoldDuration초 유지하면 자동으로 망치 모드 ON → 망치가 손으로 날아옴. (버튼 없이 동작.)
+    /// 다른 컴포넌트들을 직접 참조하지 않고 인스펙터 리스트로만 다루기 때문에
     /// 페이즈가 늘어나도 ScenarioManager처럼 깔끔하게 확장 가능.
     /// </summary>
     [DisallowMultipleComponent]
@@ -46,16 +49,132 @@ namespace Hanok.Interaction
         public UnityEvent onEnterHammerMode;
         public UnityEvent onExitHammerMode;
 
+        [Header("Open-Hand Hold Trigger (손 펴고 유지 → 망치, 토르 스타일)")]
+        [Tooltip("ON: 버튼 없이, 손을 쭉 펴서(open palm) 일정 시간 유지하면 망치가 손으로 날아옴.")]
+        public bool enableOpenHandHold = true;
+
+        [Tooltip("LeapProvider. 비워두면 자동 탐색.")]
+        public LeapProvider leapProvider;
+
+        [Tooltip("제스처를 감지할 손.")]
+        public HammerMotion.HandSide gestureHand = HammerMotion.HandSide.Both;
+
+        [Tooltip("GrabStrength가 이 값 이하이면 '편 손'으로 인정 (0=완전히 폄, 1=주먹). 작을수록 더 확실히 펴야 함.")]
+        [Range(0f, 1f)] public float openGrabMax = 0.15f;
+
+        [Tooltip("PinchStrength가 이 값 미만이어야 '편 손'으로 인정 (핀치=크기조절 제스처와 구분).")]
+        [Range(0f, 1f)] public float openPinchMax = 0.4f;
+
+        [Tooltip("손을 편 채로 이 시간(초) 유지하면 망치 모드 ON.")]
+        public float openHoldDuration = 2.0f;
+
+        [Tooltip("ON이면 손이 멈춰 있어야(천천히) 홀드로 인정 — 흔들리면 카운트 안 함.")]
+        public bool requireSteady = true;
+
+        [Tooltip("requireSteady=ON일 때, 손 속도(m/s)가 이 값 이하라야 '유지'로 인정. 작을수록 더 가만히 있어야 함.")]
+        public float steadyMaxSpeed = 0.1f;
+
+        [Tooltip("ON이면 손바닥이 위를 향할 때만 인정 (더 의도적인 '받는' 포즈). 너무 안 잡히면 OFF.")]
+        public bool requirePalmUp = false;
+
+        [Tooltip("requirePalmUp=ON일 때, PalmNormal.y가 이 값 이상이라야 인정 (1=완전히 위).")]
+        [Range(0f, 1f)] public float palmUpMin = 0.3f;
+
         [Header("Debug")]
         public bool startInHammerMode = false;
         public bool logTransitions = true;
 
         public bool IsHammerMode { get; private set; }
 
+        // ── Open-hand hold 런타임 상태 ─────────────────────
+        private float _holdTime = 0f;
+        private bool  _armed    = true;   // 손을 한 번 쥐었다(닫았다) 펴야 다음 홀드가 카운트됨.
+
         private void Start()
         {
+            if (enableOpenHandHold && leapProvider == null)
+                leapProvider = FindAnyObjectByType<LeapProvider>();
+
             // 시작 시 강제로 한 번 상태 반영 (모드 OFF 기본).
             ApplyState(startInHammerMode, force: true);
+        }
+
+        // LateUpdate에서 처리: 페이즈 컨트롤러들이 Update에서 SetCanToggle을 호출한 '뒤'에 판정하기 위함.
+        private void LateUpdate()
+        {
+            if (!enableOpenHandHold) return;   // 트리거 비활성 시 canToggle 관리 안 함(기존 동작 보존).
+
+            // canToggle = "이번 프레임에 현재 페이즈가 망치를 허용했는가".
+            // 매 프레임 false로 리셋하므로, 망치가 나와야 하는 페이즈만 매 프레임 SetCanToggle(true)로 단언한다.
+            // → Intro/비망치 페이즈에선 자동으로 false라 트리거가 절대 발동하지 않음(망치가 일찍 안 나옴).
+            bool allowedThisFrame = canToggle;
+            canToggle = false;
+
+            // 이미 망치 모드면 트리거 불필요.
+            if (IsHammerMode) { _holdTime = 0f; return; }
+
+            // 이번 프레임에 페이즈가 허용하지 않았으면 카운트 안 함.
+            if (!allowedThisFrame) { _holdTime = 0f; return; }
+
+            if (leapProvider == null)
+            {
+                leapProvider = FindAnyObjectByType<LeapProvider>();
+                if (leapProvider == null) return;
+            }
+
+            Hand open = FindOpenHand();
+
+            // 손을 폈다고 인정 안 되면(쥐었거나 사라짐) 타이머 리셋 + 재무장.
+            if (open == null)
+            {
+                _holdTime = 0f;
+                _armed    = true;
+                return;
+            }
+
+            // 직전 트리거/모드 OFF 이후 아직 손을 한 번 안 쥐었으면 무시.
+            if (!_armed) return;
+
+            // '유지' 판정: 손이 너무 빠르게 움직이면 홀드로 안 침 (타이머만 리셋, 재무장은 유지).
+            if (requireSteady && open.PalmVelocity.magnitude > steadyMaxSpeed)
+            {
+                _holdTime = 0f;
+                return;
+            }
+
+            _holdTime += Time.deltaTime;
+            if (_holdTime >= openHoldDuration)
+            {
+                _holdTime = 0f;
+                _armed    = false;   // 소비 — 한 번 쥐었다 펴야 재발동.
+                if (logTransitions)
+                    Debug.Log("[HammerModeController] 손 펴고 유지 감지 → 망치 모드 ON (토르)");
+                ApplyState(true, force: false);
+            }
+        }
+
+        /// <summary>현재 프레임에서 gestureHand 조건 + '편 손'(낮은 GrabStrength & 낮은 PinchStrength, 선택적으로 손바닥 위)인 손을 반환. 없으면 null.</summary>
+        private Hand FindOpenHand()
+        {
+            Frame frame = leapProvider.CurrentFrame;
+            if (frame == null) return null;
+
+            foreach (Hand hand in frame.Hands)
+            {
+                bool sideOk = gestureHand switch
+                {
+                    HammerMotion.HandSide.Left  => hand.IsLeft,
+                    HammerMotion.HandSide.Right => !hand.IsLeft,
+                    HammerMotion.HandSide.Both  => true,
+                    _                           => false,
+                };
+                if (!sideOk) continue;
+                if (hand.GrabStrength > openGrabMax) continue;                  // 충분히 펴지지 않음(주먹 쪽)
+                if (hand.PinchStrength >= openPinchMax) continue;               // 핀치 중 → 제외
+                if (requirePalmUp && hand.PalmNormal.y < palmUpMin) continue;   // 손바닥이 위를 향해야
+                return hand;
+            }
+            return null;
         }
 
         /// <summary>
@@ -110,6 +229,11 @@ namespace Hanok.Interaction
             if (!force && IsHammerMode == on) return;
 
             IsHammerMode = on;
+
+            // 손-펴기 홀드 상태 리셋: 모드가 바뀌면 타이머 초기화.
+            // OFF 전환 시엔 재무장 해제 → 계속 편 손으로 즉시 재발동하지 않도록 한 번 쥐었다 펴게 강제.
+            _holdTime = 0f;
+            if (!on) _armed = false;
 
             // ON일 때 활성, OFF일 때 비활성.
             for (int i = 0; i < activateOnEnter.Count; i++)

@@ -34,6 +34,9 @@ namespace Hanok.Camera
         // 외부(자동 연출 페이즈 등)에서 카메라 블렌드와 무관하게 손을 계속 숨기고 싶을 때.
         private bool _forceHide;
 
+        // 페이즈 인트로 타이틀 UI가 떠 있는 동안만 숨김. forceHide·카메라 블렌드와 독립적으로 OR 합성된다.
+        private bool _introHide;
+
         private void Awake()
         {
             if (brain == null)
@@ -58,8 +61,8 @@ namespace Hanok.Camera
                     blending = false;
             }
 
-            // 카메라 블렌드 중이거나, 외부에서 강제 숨김(자동 연출 구간)일 때 숨김.
-            bool shouldHide = blending || _forceHide;
+            // 카메라 블렌드 중이거나, 외부 강제 숨김(자동 연출 구간), 또는 인트로 타이틀 표시 중일 때 숨김.
+            bool shouldHide = blending || _forceHide || _introHide;
 
             if (shouldHide)
             {
@@ -85,7 +88,8 @@ namespace Hanok.Camera
             {
                 if (!_isHidden) BeginHide();
             }
-            else if (_isHidden && (brain == null || !brain.IsBlending))
+            // 인트로 숨김이 아직 살아있으면 복구하지 않음 (다른 숨김 소스 존중).
+            else if (_isHidden && !_introHide && (brain == null || !brain.IsBlending))
             {
                 EndHide();
             }
@@ -96,6 +100,27 @@ namespace Hanok.Camera
 
         /// <summary>UnityEvent용 — 손 숨김 OFF (자동 연출 페이즈 onExit에 연결).</summary>
         public void ShowHands() => SetForceHide(false);
+
+        /// <summary>
+        /// 페이즈 인트로 타이틀 UI가 떠 있는 동안 손을 숨긴다(PhaseIntroController가 호출).
+        /// 연출용 ForceHide·카메라 블렌드와 독립적으로 합성되므로, 자동 연출 페이즈(예: 나비장)에서
+        /// 인트로가 끝나도 ForceHide가 살아있으면 손은 계속 숨겨진 채로 유지된다.
+        /// </summary>
+        public void SetIntroHide(bool hide)
+        {
+            _introHide = hide;
+            if (logTransitions) Debug.Log($"[HandHide] IntroHide={hide}");
+            // 즉시 반영 (다음 LateUpdate 기다리지 않고)
+            if (hide)
+            {
+                if (!_isHidden) BeginHide();
+            }
+            // ForceHide/카메라 블렌드가 아직 손을 숨기려 하면 복구하지 않음.
+            else if (_isHidden && !_forceHide && (brain == null || !brain.IsBlending))
+            {
+                EndHide();
+            }
+        }
 
         private void BeginHide()
         {
@@ -129,6 +154,7 @@ namespace Hanok.Camera
         {
             // 컴포넌트/씬 종료 시 숨긴 것 복구 — 영구히 꺼진 채 남지 않게.
             _forceHide = false;
+            _introHide = false;
             if (_isHidden) EndHide();
         }
     }

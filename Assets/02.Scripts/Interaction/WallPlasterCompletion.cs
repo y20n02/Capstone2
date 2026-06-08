@@ -76,6 +76,10 @@ namespace Hanok.Interaction
         public UnityEvent OnPlasterComplete;
         public UnityEvent OnFadeFinished;
 
+        [Header("미장 완료 시 공개할 레이어 (HanokLayerManager)")]
+        [Tooltip("미장이 완료되는 순간(OnPlasterComplete) HanokLayerManager에서 이 이름의 레이어들을 공개한다. 예: 창호지(문/창살 패널 포함). 완성 로테이션이 아니라 '미장 끝나는 시점'에 켜지게 하는 용도.")]
+        public string[] revealLayersOnComplete = new[] { "창호지" };
+
         [Header("Debug")]
         [SerializeField] private float _currentProgress;
         public float CurrentProgress => _currentProgress;
@@ -156,9 +160,20 @@ namespace Hanok.Interaction
             {
                 _triggered = true;
                 if (deactivateOnTrigger != null) deactivateOnTrigger.SetActive(false);
+                RevealCompletionLayers();   // 미장 완료 순간 창호지/문 레이어 공개 (로테이션 전)
                 OnPlasterComplete?.Invoke();
                 StartCoroutine(DryingAndCrossfade());
             }
+        }
+
+        // 미장 완료 순간, 지정한 레이어들을 HanokLayerManager로 공개 (예: 창호지/문) — 완성 로테이션보다 먼저.
+        void RevealCompletionLayers()
+        {
+            if (revealLayersOnComplete == null || revealLayersOnComplete.Length == 0) return;
+            var lm = FindAnyObjectByType<Hanok.Managers.HanokLayerManager>();
+            if (lm == null) { Debug.LogWarning("[WallPlasterCompletion] HanokLayerManager 못 찾음 — 레이어 공개 스킵"); return; }
+            foreach (var n in revealLayersOnComplete)
+                if (!string.IsNullOrEmpty(n)) lm.RevealLayerByName(n);
         }
 
         IEnumerator DryingAndCrossfade()

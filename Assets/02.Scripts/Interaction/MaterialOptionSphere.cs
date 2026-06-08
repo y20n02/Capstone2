@@ -50,6 +50,12 @@ namespace Hanok.Interaction
         [SerializeField] private LeapProvider leapProvider;
         [Range(0f, 1f), Tooltip("PinchStrength가 이 값 이상이면 pinch 인정")]
         public float pinchStrengthThreshold = 0.8f;
+        [Tooltip("켜면 PinchStrength가 낮아도 엄지·검지 끝 거리가 가까우면 pinch로 인정. 손을 세워서 핀치할 때(PinchStrength가 낮게 나올 때)도 선택되게 함. 손끝 거리는 손 방향과 거의 무관.")]
+        public bool useTipDistancePinch = true;
+        [Tooltip("엄지 끝↔검지 끝 거리가 이 값(m) 이하이면 pinch 누름으로 인정.")]
+        public float pinchTipDistance = 0.03f;
+        [Tooltip("pinch 해제로 인정할 엄지·검지 끝 거리(m). 누름 거리보다 크게(히스테리시스).")]
+        public float pinchTipReleaseDistance = 0.05f;
         [Tooltip("pinch 위치가 오브젝트 중심에서 이 거리 이내일 때 선택 가능 (m)")]
         public float pinchSelectRadius = 0.12f;
         [Tooltip("hover 인정 거리 (pinch radius보다 크게)")]
@@ -143,13 +149,21 @@ namespace Hanok.Interaction
 
                 if (dist <= hoverRadius) anyHover = true;
 
-                bool pinching = smoothed.PinchStrength >= pinchStrengthThreshold;
-                if (pinching && dist <= pinchSelectRadius && !_wasPinching && _cooldownTimer <= 0f)
+                // 손 방향에 둔감한 핀치: 엄지·검지 끝 거리(방향과 거의 무관)를 PinchStrength와 합성.
+                float tipDistance = Vector3.Distance(smoothed.ThumbTipPosition, smoothed.IndexTipPosition);
+                bool tipClosed = useTipDistancePinch && tipDistance <= pinchTipDistance;
+                bool tipOpen   = !useTipDistancePinch || tipDistance >= pinchTipReleaseDistance;
+
+                // 누름은 둘 중 하나만 충족해도 인정(세운 손 핀치 허용), 해제는 둘 다 풀려야(조기 해제 방지).
+                bool pinchDown = smoothed.PinchStrength >= pinchStrengthThreshold || tipClosed;
+                bool pinchUp   = smoothed.PinchStrength <  pinchStrengthThreshold && tipOpen;
+
+                if (pinchDown && dist <= pinchSelectRadius && !_wasPinching && _cooldownTimer <= 0f)
                 {
                     wantSelect = true;
                     _wasPinching = true;
                 }
-                if (!pinching) _wasPinching = false;
+                if (pinchUp) _wasPinching = false;
             }
 
             SetHover(anyHover);

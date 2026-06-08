@@ -25,6 +25,14 @@ public class LeapUIPinchSelector : MonoBehaviour
     [Range(0f, 1f)] public float pinchPressThreshold = 0.82f;
     [Range(0f, 1f)] public float pinchReleaseThreshold = 0.55f;
 
+    [Header("Orientation-robust pinch (fingertip distance)")]
+    [Tooltip("켜면 PinchStrength가 낮아도 엄지·검지 끝 거리가 가까우면 핀치로 인정한다. 손을 세워서 핀치할 때(카메라가 핀치를 비스듬히/가려서 봐 PinchStrength가 낮게 나올 때)도 선택되게 한다. 손끝 거리는 손 방향과 거의 무관.")]
+    public bool useTipDistancePinch = true;
+    [Tooltip("엄지 끝↔검지 끝 거리가 이 값(m) 이하이면 핀치 누름으로 인정.")]
+    public float pinchTipDistance = 0.03f;
+    [Tooltip("핀치 해제로 인정할 엄지·검지 끝 거리(m). 누름 거리보다 크게 둬서 떨림 방지(히스테리시스).")]
+    public float pinchTipReleaseDistance = 0.05f;
+
     [Header("Projection")]
     public ProjectionMode projectionMode = ProjectionMode.CameraWorld;
     public Camera projectionCamera;
@@ -102,8 +110,14 @@ public class LeapUIPinchSelector : MonoBehaviour
         Button hitButton = RaycastButton(screenPoint);
         SetHover(hitButton);
 
-        bool pinchDown = hand.PinchStrength >= pinchPressThreshold;
-        bool pinchReleased = hand.PinchStrength <= pinchReleaseThreshold;
+        // 손 방향에 둔감한 핀치: 엄지·검지 끝 거리(방향과 거의 무관)를 PinchStrength와 합성.
+        float tipDistance = Vector3.Distance(hand.ThumbTipPosition, hand.IndexTipPosition);
+        bool tipClosed = useTipDistancePinch && tipDistance <= pinchTipDistance;
+        bool tipOpen   = !useTipDistancePinch || tipDistance >= pinchTipReleaseDistance;
+
+        // 누름은 둘 중 하나만 충족해도 인정(세운 손 핀치 허용). 해제는 둘 다 풀려야(조기 해제 방지).
+        bool pinchDown = hand.PinchStrength >= pinchPressThreshold || tipClosed;
+        bool pinchReleased = hand.PinchStrength <= pinchReleaseThreshold && tipOpen;
 
         if (!_pressed && pinchDown)
         {

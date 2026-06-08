@@ -126,6 +126,23 @@ namespace Hanok.Interaction
             // 카메라 Start
             SetCameraPriority(vcStart, activePriority);
             SetCameraPriority(vcEnd, inactivePriority);
+
+            // 망치 자동 장착 — 이 페이즈는 진입 즉시 망치가 손에 보이도록 한다.
+            // (깨기 입력은 손바닥 하강 속도라 망치 모드와 무관하게 동작. 모드는 시각용.)
+            StartCoroutine(EquipHammerRoutine());
+        }
+
+        /// <summary>
+        /// 망치 모드를 강제 ON 해 망치 비주얼을 손에 띄운다.
+        /// HammerToggleUI를 먼저 켜고 한 프레임 기다리는 이유: 그 GO가 비활성 상태였다면
+        /// HammerModeController.Start()가 startInHammerMode(=false)로 한 번 리셋할 수 있어,
+        /// Start() 실행 뒤에 ON 해야 확실히 켜진 채로 유지된다.
+        /// </summary>
+        private IEnumerator EquipHammerRoutine()
+        {
+            if (hammerToggleUI != null) hammerToggleUI.SetActive(true);
+            yield return null; // HammerModeController.Start()가 먼저 돌도록 한 프레임 대기
+            if (hammerModeController != null) hammerModeController.SetHammerMode(true);
         }
 
         void Update()

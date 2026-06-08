@@ -22,6 +22,10 @@ namespace Hanok.UI
         [Tooltip("페이즈별 텍스트 데이터.")]
         public PhaseIntroData data;
 
+        [Header("Hands")]
+        [Tooltip("인트로 타이틀이 떠 있는 동안 체험자 손을 숨길 컨트롤러(보통 Main Camera의 HandHideDuringCameraBlend). 비우면 씬에서 자동 탐색.")]
+        public Hanok.Camera.HandHideDuringCameraBlend handHide;
+
         [Header("Timing")]
         [Tooltip("페이즈 진입 후 인트로 패널 표시까지 지연 (초). 카메라 전환과 겹치지 않게 살짝 늦춤.")]
         public float introShowDelay = 0.4f;
@@ -56,6 +60,19 @@ namespace Hanok.UI
         private void OnDisable()
         {
             ScenarioManager.OnPhaseChanged -= HandlePhaseChanged;
+            // 비활성화 도중 인트로 숨김이 남아있지 않도록 복구 (이미 찾아둔 경우에만).
+            if (handHide != null) handHide.SetIntroHide(false);
+        }
+
+        /// <summary>
+        /// 인트로 타이틀 표시 동안 체험자 손을 숨기거나(true) 복구한다(false).
+        /// 컨트롤러 참조가 비어 있으면 씬에서 1회 탐색해 캐시한다.
+        /// 실제 복구 여부는 HandHideDuringCameraBlend가 ForceHide/카메라 블렌드와 합성해 결정한다.
+        /// </summary>
+        private void SetHandsHiddenForIntro(bool hidden)
+        {
+            if (handHide == null) handHide = FindAnyObjectByType<Hanok.Camera.HandHideDuringCameraBlend>();
+            if (handHide != null) handHide.SetIntroHide(hidden);
         }
 
         private void HandlePhaseChanged(ScenarioManager.ScenarioPhase phase)
@@ -63,6 +80,10 @@ namespace Hanok.UI
             // 이전 페이즈의 가이드는 즉시 페이드아웃
             if (guidePanel != null && guidePanel.gameObject.activeSelf) guidePanel.Hide();
             if (_sequence != null) StopCoroutine(_sequence);
+
+            // 진행 중이던 인트로가 중간에 끊겨 손이 숨겨진 채 남지 않도록 방어적으로 복구.
+            // (새 페이즈가 인트로를 다시 띄우면 ShowSequence에서 곧바로 다시 숨김)
+            SetHandsHiddenForIntro(false);
 
             // 이전 페이즈의 전용 오버레이(목재 캔버스, 기둥 가이드 등)를 모두 숨김. 현재 페이즈 것은 인트로 후 다시 노출.
             HideAllPostIntroReveals();
@@ -83,10 +104,12 @@ namespace Hanok.UI
             if (showIntro)
             {
                 if (introShowDelay > 0f) yield return new WaitForSeconds(introShowDelay);
+                SetHandsHiddenForIntro(true);   // 타이틀이 뜨는 순간 체험자 손 숨김
                 introPanel.Show(entry.title, entry.body, entry.introSprite);
 
                 float introTotal = introPanel.fadeInDuration + introPanel.holdDuration + introPanel.fadeOutDuration;
                 yield return new WaitForSeconds(introTotal);
+                SetHandsHiddenForIntro(false);  // 타이틀이 끝나는 순간 손 복구 (연출 ForceHide가 살아있으면 계속 숨김 유지)
             }
 
             // 1.5) 인트로 후 후속 UI 노출 (예: 목재 선택 캔버스 페이드인)

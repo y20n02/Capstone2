@@ -54,6 +54,10 @@ public class PaintingFrame : MonoBehaviour
     public float grabStrengthThreshold = 0.6f;
     [Tooltip("주먹 강도 (놓침 판정, 히스테리시스)")]
     public float releaseStrengthThreshold = 0.4f;
+    [Tooltip("주먹을 편(grab<release) 상태가 이 시간(초) 이상 지속돼야 놓는다. 순간 떨림 무시.")]
+    public float releaseGraceTime = 0.18f;
+    [Tooltip("손 추적이 끊긴(invalid) 상태가 이 시간(초) 이상 지속돼야 놓는다. 짧은 트래킹 블립으론 그림이 안 떨어지게 — 주먹을 펴는 것만이 정상 놓기. (가장자리 추적 불안정 대응)")]
+    public float invalidReleaseTimeout = 1.0f;
     [Tooltip("페이드인 직후 우발 잡기 방지 (초)")]
     public float grabActivationDelay = 0.3f;
 
@@ -163,6 +167,8 @@ public class PaintingFrame : MonoBehaviour
     float _stateEnteredAt;
     float _snapAlignStartTime;
     bool _grabbingLeftHand;
+    float _releaseLowSince = -1f;   // 주먹을 펴기 시작한 시각 (놓침 유예 판정용). -1 = 정상 grab 중.
+    float _invalidSince = -1f;      // 손 추적이 끊긴 시각 (놓침 판정용). -1 = 추적 정상.
 
     Coroutine _fadeRoutine;
 
@@ -786,21 +792,39 @@ public class PaintingFrame : MonoBehaviour
         _grabAnchorPaintingPos = transform.position;
         onGrabbed?.Invoke();
         StartCoroutine(GrabPopFx());
+        _releaseLowSince = -1f;
+        _invalidSince = -1f;
         SetState(State.Held);
     }
 
     void TickHeld()
     {
-        if (_handInput == null) ResolveHandInputSource();
-        if (_handInput == null) { ReleaseGrab(); return; }
+        if (_handInput == null || !_handInput.IsActive) ResolveHandInputSource();
 
-        HandInputData hand = _grabbingLeftHand ? _handInput.GetLeftHand() : _handInput.GetRightHand();
-        if (!hand.isValid) { ReleaseGrab(); return; }
-        // SnapAligning 상태에선 손 펴기가 스냅 트리거이므로 release 무시
-        if (hand.grabStrength < releaseStrengthThreshold && CurrentState != State.SnapAligning)
+        // 1) 입력 소스가 잠깐 사라지거나(컴포넌트 토글 등) 손 추적이 끊기면(invalid) 즉시 놓지 않고 위치 유지.
+        //    아주 오래(invalidReleaseTimeout) 지속될 때만 놓는다. 손은 그대로 주먹인데 추적/입력만 끊긴 경우 대응.
+        //    → 오직 '주먹을 펴는 것'만이 정상 놓기가 되도록.
+        HandInputData hand = _handInput != null
+            ? (_grabbingLeftHand ? _handInput.GetLeftHand() : _handInput.GetRightHand())
+            : default;
+        bool tracked = _handInput != null && hand.isValid;
+        if (!tracked)
         {
-            ReleaseGrab();
-            return;
+            if (_invalidSince < 0f) _invalidSince = Time.time;
+            if (Time.time - _invalidSince >= invalidReleaseTimeout) { ReleaseGrab(); return; }
+            return;   // 위치 유지하고 복귀 대기
+        }
+        _invalidSince = -1f;
+
+        // 2) 유효한 손: 주먹을 펴야(grab < release) 놓인다. SnapAligning에선 손펴기=스냅 트리거라 제외.
+        if (CurrentState != State.SnapAligning && hand.grabStrength < releaseStrengthThreshold)
+        {
+            if (_releaseLowSince < 0f) _releaseLowSince = Time.time;
+            if (Time.time - _releaseLowSince >= releaseGraceTime) { ReleaseGrab(); return; }
+        }
+        else
+        {
+            _releaseLowSince = -1f;   // 다시 꽉 쥠 → 유예 타이머 리셋
         }
 
         // 위치 계산
@@ -1016,6 +1040,8 @@ public class PaintingFrame : MonoBehaviour
 
     void ReleaseGrab()
     {
+        _releaseLowSince = -1f;
+        _invalidSince = -1f;
         onReleased?.Invoke();
 
         if (returnToHomeOnRelease)

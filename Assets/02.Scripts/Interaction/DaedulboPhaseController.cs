@@ -69,6 +69,8 @@ namespace Hanok.Interaction
         public float levelTolerance = 5f;
         [Tooltip("안착으로 인정하기까지 정위치+수평 유지 시간(초).")]
         public float settleHoldTime = 0.4f;
+        [Tooltip("정렬이 순간 빗나갈 때 안착 타이머를 깎는 속도 배수(0=즉시 리셋, 1=빗나간 시간만큼, 2=2배 빨리). 손 트래킹 떨림에 관대해져 진행이 덜 끊긴다.")]
+        public float settleDecayRate = 2f;
         [Tooltip("안착 스냅 시간(초).")]
         public float snapDuration = 0.35f;
         [Tooltip("나머지 조각이 하나씩 드러나는 간격(초).")]
@@ -130,7 +132,7 @@ namespace Hanok.Interaction
             if (supporting)
             {
                 // 손을 startY 대비 내린 만큼 안착 높이까지 (가운데 중심으로 내려옴)
-                if (_settleTimer == 0f && _startAvgY == 0f) _startAvgY = (lY + rY) * 0.5f;
+                if (_startAvgY == 0f) _startAvgY = (lY + rY) * 0.5f; // 받치기 시작 첫 프레임에 기준 높이 캡처(안착 타이머와 무관)
                 float avg = (lY + rY) * 0.5f;
                 float prog = Mathf.Clamp01((_startAvgY - avg) / Mathf.Max(0.01f, descentHandRange));
                 targetCenterY = Mathf.Lerp(_floatCenterY, _seatCenterY, prog);
@@ -160,7 +162,8 @@ namespace Hanok.Interaction
                 _settleTimer += Time.deltaTime;
                 if (_settleTimer >= settleHoldTime) StartCoroutine(SnapAndFinish());
             }
-            else _settleTimer = 0f;
+            // 순간적인 트래킹 떨림으로 한 프레임 빗나가도 진행도를 0으로 날리지 않고 천천히 깎는다(유예).
+            else _settleTimer = Mathf.Max(0f, _settleTimer - Time.deltaTime * settleDecayRate);
         }
 
         private float _startAvgY;
