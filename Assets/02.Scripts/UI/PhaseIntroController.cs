@@ -32,6 +32,10 @@ namespace Hanok.UI
         [Tooltip("인트로 타이틀이 끝난 뒤 페이드인할 페이즈별 UI (예: 목재 선택 캔버스). 컨트롤러 로직은 즉시 켜지되, 보이는 캔버스만 인트로 후에 노출한다. (에셋이 아닌 씬 컴포넌트라 씬 오브젝트 참조 가능)")]
         public PostIntroReveal[] postIntroReveals;
 
+        [Header("Phase Suppress (씬별)")]
+        [Tooltip("이 씬에서 인트로/가이드를 띄우지 않을 페이즈들. PhaseIntroData(공유 에셋)는 그대로 두고 씬마다 다르게 끌 때 사용. 예: 한옥씬에서 BorrowedScenery는 곧장 씬 전환만 하므로 인트로 생략.")]
+        public ScenarioManager.ScenarioPhase[] suppressIntroPhases;
+
         [System.Serializable]
         public class PostIntroReveal
         {
@@ -68,6 +72,9 @@ namespace Hanok.UI
 
             // 이전 페이즈의 전용 오버레이(목재 캔버스, 기둥 가이드 등)를 모두 숨김. 현재 페이즈 것은 인트로 후 다시 노출.
             HideAllPostIntroReveals();
+
+            // 이 씬에서 억제 대상 페이즈면 인트로/가이드 생략 (PhaseIntroData는 공유 에셋이라 씬별 제어는 여기서).
+            if (suppressIntroPhases != null && System.Array.IndexOf(suppressIntroPhases, phase) >= 0) return;
 
             if (data == null) return;
             var entry = data.Find(phase);
