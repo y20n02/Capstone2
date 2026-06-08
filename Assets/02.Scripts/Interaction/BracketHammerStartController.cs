@@ -46,6 +46,12 @@ public class BracketHammerStartController : MonoBehaviour
     public float cascadeDuration = 0.45f;
     public float finalSnapDuration = 0.25f;
 
+    [Header("Intro Gate")]
+    [Tooltip("ON이면 페이즈 인트로 타이틀이 끝날 때까지(PhaseIntroController.OnIntroFinished) 손 모션 입력을 막는다. 인트로 도중 손을 내려도 보아지가 박히지 않게.")]
+    public bool waitForIntro = true;
+    [Tooltip("안전장치: 인트로 완료 신호를 이 시간(초) 안에 못 받으면 자동으로 입력을 연다(영구 잠김 방지).")]
+    public float introMaxWait = 12f;
+
     [Header("Debug")]
     public bool logTransitions = true;
 
@@ -62,6 +68,8 @@ public class BracketHammerStartController : MonoBehaviour
     private Vector3[] _baseScales;
     private Coroutine _leadInsertRoutine;
     private Coroutine _finishRoutine;
+    private bool _introGate;        // true면 인트로 타이틀이 끝날 때까지 입력 차단
+    private float _introGateUntil;  // 안전장치: 이 시각이 지나면 신호 없이도 자동 해제
 
     private void Awake()
     {
@@ -73,23 +81,34 @@ public class BracketHammerStartController : MonoBehaviour
     {
         if (sequencer != null) sequencer.useAutoStart = false;
         ScenarioManager.OnPhaseChanged += OnPhaseChanged;
+        Hanok.UI.PhaseIntroController.OnIntroFinished += OnIntroFinished;
 
         if (ScenarioManager.Instance != null &&
             ScenarioManager.Instance.CurrentPhase == targetPhase)
+        {
             Arm();
+            BeginIntroGate();
+        }
     }
 
     private void OnDisable()
     {
         ScenarioManager.OnPhaseChanged -= OnPhaseChanged;
+        Hanok.UI.PhaseIntroController.OnIntroFinished -= OnIntroFinished;
         if (_finishRoutine != null) StopCoroutine(_finishRoutine);
         _finishRoutine = null;
         _armed = false;
+        _introGate = false;
     }
 
     private void Update()
     {
         if (!_armed || _completed || sequencer == null || leapProvider == null) return;
+        if (_introGate)
+        {
+            if (Time.time >= _introGateUntil) _introGate = false; // 안전장치: 신호 못 받아도 자동 해제
+            else return;                                          // 인트로 타이틀 진행 중 — 손 모션 무시
+        }
 
         Frame frame = leapProvider.CurrentFrame;
         if (frame == null) return;
@@ -119,8 +138,25 @@ public class BracketHammerStartController : MonoBehaviour
 
     private void OnPhaseChanged(ScenarioManager.ScenarioPhase phase)
     {
-        if (phase == targetPhase) Arm();
+        if (phase == targetPhase) { Arm(); BeginIntroGate(); }
         else Disarm();
+    }
+
+    // 인트로 타이틀이 끝나는 순간 PhaseIntroController가 호출. 이 페이즈면 입력 차단 해제.
+    private void OnIntroFinished(ScenarioManager.ScenarioPhase phase)
+    {
+        if (phase != targetPhase) return;
+        _introGate = false;
+        if (logTransitions) Debug.Log("[BracketInsert] 인트로 종료 — 손 모션 입력 허용");
+    }
+
+    // 페이즈 진입 시 호출 — 인트로가 끝날 때까지 입력을 닫아 둔다.
+    private void BeginIntroGate()
+    {
+        if (!waitForIntro) { _introGate = false; return; }
+        _introGate = true;
+        _introGateUntil = Time.time + Mathf.Max(0f, introMaxWait);
+        if (logTransitions) Debug.Log("[BracketInsert] 인트로 동안 손 모션 입력 차단 — 타이틀 끝나면 해제");
     }
 
     private void Arm()
@@ -144,6 +180,7 @@ public class BracketHammerStartController : MonoBehaviour
     private void Disarm()
     {
         _armed = false;
+        _introGate = false;
         if (!_completed) HideSequencerParts();
     }
 

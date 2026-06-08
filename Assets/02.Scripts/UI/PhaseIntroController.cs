@@ -51,6 +51,8 @@ namespace Hanok.UI
             public GameObject[] alsoActivate;
             [Tooltip("페이드인 시간(초).")]
             public float fadeDuration = 0.4f;
+            [Tooltip("ON이면 인트로 직후 자동 페이드인하지 않고, 외부에서 RevealCurrentPhaseGuideNow()를 호출할 때 비로소 등장한다. 예: 마루도리가 실제로 화면에 나타나는 순간 가이드를 함께 띄우기.")]
+            public bool revealManually = false;
         }
 
         private Coroutine _sequence;
@@ -218,6 +220,7 @@ namespace Hanok.UI
             foreach (var r in postIntroReveals)
             {
                 if (r == null || r.phase != phase) continue;
+                if (r.revealManually) continue; // 외부 트리거(예: 마루도리 등장) 대기 — 여기선 자동으로 띄우지 않음
                 if (r.alsoActivate != null)
                     foreach (var go in r.alsoActivate) if (go != null) go.SetActive(true);
                 if (r.canvasGroup != null) StartCoroutine(FadeInCanvas(r.canvasGroup, r.fadeDuration));
@@ -248,6 +251,29 @@ namespace Hanok.UI
             var r = FindReveal(phase);
             if (r != null && r.canvasGroup != null)
                 StartCoroutine(FadeOutCanvas(r.canvasGroup, r.fadeDuration));
+        }
+
+        /// <summary>
+        /// revealManually=ON인 현재 페이즈의 후속 UI(가이드 패널 등)를 지금 페이드인한다.
+        /// 외부(예: MarudoriMiniGameController.onMarudoriAppeared)에서 부재가 실제 등장하는 순간 호출하면
+        /// 가이드가 부재 등장과 함께 뜬다. 인자 없는 UnityEvent에 그대로 연결 가능.
+        /// </summary>
+        public void RevealCurrentPhaseGuideNow()
+        {
+            RevealPhaseGuideNow(_currentDisplayPhase);
+        }
+
+        /// <summary>지정 페이즈의 후속 UI(가이드 패널 등)를 지금 페이드인한다(revealManually 여부와 무관).</summary>
+        public void RevealPhaseGuideNow(ScenarioManager.ScenarioPhase phase)
+        {
+            if (postIntroReveals == null) return;
+            foreach (var r in postIntroReveals)
+            {
+                if (r == null || r.phase != phase) continue;
+                if (r.alsoActivate != null)
+                    foreach (var go in r.alsoActivate) if (go != null) go.SetActive(true);
+                if (r.canvasGroup != null) StartCoroutine(FadeInCanvas(r.canvasGroup, r.fadeDuration));
+            }
         }
 
 #if UNITY_EDITOR

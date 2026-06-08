@@ -18,6 +18,10 @@ public class ModelBrushPainter : MonoBehaviour
     [Range(.001f, .1f)]
     public float spacing = .01f;
 
+    [Header("Audio (미장 칠 소리)")]
+    [Tooltip("실제로 벽에 칠해지는 동안 재생할 소리(loop 권장). ray가 Paintable에 맞는 동안만 재생되고, 벗어나면 멈춘다.")]
+    public AudioSource paintAudio;
+
     Paintable currentPaintable;
     Vector2 previousUV;
     bool hasPreviousUV;
@@ -25,7 +29,10 @@ public class ModelBrushPainter : MonoBehaviour
     void Update()
     {
         if (brushTip == null)
+        {
+            StopPaintSound();
             return;
+        }
 
         Ray ray = new Ray(brushTip.position, brushTip.forward);
 
@@ -35,6 +42,7 @@ public class ModelBrushPainter : MonoBehaviour
         {
             hasPreviousUV = false;
             currentPaintable = null;
+            StopPaintSound();
             return;
         }
 
@@ -48,8 +56,12 @@ public class ModelBrushPainter : MonoBehaviour
         {
             hasPreviousUV = false;
             currentPaintable = null;
+            StopPaintSound();
             return;
         }
+
+        // 실제로 벽에 칠하는 중 — 미장 소리 재생
+        PlayPaintSound();
 
         Vector2 currentUV = hit.textureCoord;
 
@@ -93,4 +105,8 @@ public class ModelBrushPainter : MonoBehaviour
         previousUV = currentUV;
         currentPaintable = paintable;
     }
+
+    void OnDisable() { StopPaintSound(); }
+    void PlayPaintSound() { if (paintAudio != null && !paintAudio.isPlaying) paintAudio.Play(); }
+    void StopPaintSound() { if (paintAudio != null && paintAudio.isPlaying) paintAudio.Stop(); }
 }
