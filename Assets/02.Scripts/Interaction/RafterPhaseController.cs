@@ -131,6 +131,18 @@ namespace Hanok.Interaction
             stackAnimator.PlayStackAnimation();
         }
 
+        /// <summary>디버그용 — 립모션 없이 스와이프 강제 트리거.</summary>
+        public void DebugForceSwipe()
+        {
+            if (_phase != Phase.WaitingForSwipe)
+            {
+                Debug.LogWarning($"[RafterPhase DEBUG] 현재 상태가 WaitingForSwipe가 아님 ({_phase}) — 무시");
+                return;
+            }
+            Debug.Log("[RafterPhase DEBUG] 강제 스와이프 발화");
+            HandleSwipe();
+        }
+
         void HandleAnimationComplete()
         {
             if (_phase != Phase.Animating) return;

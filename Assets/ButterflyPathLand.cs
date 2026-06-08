@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Events;
 using System.Collections;
 
 public class ButterflyPathLand : MonoBehaviour
@@ -36,6 +37,10 @@ public class ButterflyPathLand : MonoBehaviour
     [Header("Phase Advance")]
     public bool autoAdvancePhase = true;
     public float advanceDelayAfterNabijang = 2f;
+
+    [Header("Events")]
+    [Tooltip("나비장 모델이 등장한 직후 발화. NabijangGuidePanel의 GraphicGroupFader.FadeIn 등을 연결.")]
+    public UnityEvent onNabijangAppeared;
 
 
     void Start()
@@ -164,6 +169,7 @@ public class ButterflyPathLand : MonoBehaviour
         {
             nabijangModel.SetActive(true);
             Debug.Log("Nabijang model appeared.");
+            onNabijangAppeared?.Invoke();
             if (autoAdvancePhase) StartCoroutine(AdvanceAfterDelay());
         }
         else

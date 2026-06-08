@@ -72,6 +72,11 @@ namespace Hanok.Interaction
         [Tooltip("페인팅 완성 트리거 시 SetActive(false) 처리할 GameObject (보통 WallBrush).")]
         public GameObject deactivateOnTrigger;
 
+        [Tooltip("미장 완성 시 alpha 1→0으로 같이 페이드아웃할 CanvasGroup들 (예: WallGuidePanel, WallHandVideo). 영상+가이드 UI를 한 번에 사라지게.")]
+        public CanvasGroup[] fadeOutOnComplete;
+        [Tooltip("완료 페이드아웃 시간(초).")]
+        public float completeFadeDuration = 0.6f;
+
         [Header("Events")]
         public UnityEvent OnPlasterComplete;
         public UnityEvent OnFadeFinished;
@@ -162,6 +167,7 @@ namespace Hanok.Interaction
                 if (deactivateOnTrigger != null) deactivateOnTrigger.SetActive(false);
                 RevealCompletionLayers();   // 미장 완료 순간 창호지/문 레이어 공개 (로테이션 전)
                 OnPlasterComplete?.Invoke();
+                StartCoroutine(FadeOutUIsOnComplete());   // 영상 + 가이드 UI 페이드아웃
                 StartCoroutine(DryingAndCrossfade());
             }
         }
@@ -249,6 +255,34 @@ namespace Hanok.Interaction
             if (postFinalCameraHold > 0f) yield return new WaitForSeconds(postFinalCameraHold);
 
             OnFadeFinished?.Invoke();
+        }
+
+        /// <summary>미장 완성 시 영상/가이드 UI(CanvasGroup들)를 alpha 1→0으로 함께 페이드아웃.</summary>
+        IEnumerator FadeOutUIsOnComplete()
+        {
+            if (fadeOutOnComplete == null || fadeOutOnComplete.Length == 0) yield break;
+            float dur = Mathf.Max(0.01f, completeFadeDuration);
+            var starts = new float[fadeOutOnComplete.Length];
+            for (int i = 0; i < fadeOutOnComplete.Length; i++)
+                starts[i] = fadeOutOnComplete[i] != null ? fadeOutOnComplete[i].alpha : 0f;
+            float t = 0f;
+            while (t < dur)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / dur);
+                for (int i = 0; i < fadeOutOnComplete.Length; i++)
+                {
+                    var cg = fadeOutOnComplete[i];
+                    if (cg == null) continue;
+                    cg.alpha = Mathf.Lerp(starts[i], 0f, u);
+                }
+                yield return null;
+            }
+            foreach (var cg in fadeOutOnComplete)
+            {
+                if (cg == null) continue;
+                cg.alpha = 0f; cg.interactable = false; cg.blocksRaycasts = false;
+            }
         }
 
         IEnumerator FadeOutPaintable(float duration)

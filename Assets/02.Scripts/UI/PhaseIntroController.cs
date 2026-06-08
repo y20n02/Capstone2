@@ -36,6 +36,10 @@ namespace Hanok.UI
         [Tooltip("인트로 타이틀이 끝난 뒤 페이드인할 페이즈별 UI (예: 목재 선택 캔버스). 컨트롤러 로직은 즉시 켜지되, 보이는 캔버스만 인트로 후에 노출한다. (에셋이 아닌 씬 컴포넌트라 씬 오브젝트 참조 가능)")]
         public PostIntroReveal[] postIntroReveals;
 
+        [Header("Phase Suppress (씬별)")]
+        [Tooltip("이 씬에서 인트로/가이드를 띄우지 않을 페이즈들. PhaseIntroData(공유 에셋)는 그대로 두고 씬마다 다르게 끌 때 사용. 예: 한옥씬에서 BorrowedScenery는 곧장 씬 전환만 하므로 인트로 생략.")]
+        public ScenarioManager.ScenarioPhase[] suppressIntroPhases;
+
         [System.Serializable]
         public class PostIntroReveal
         {
@@ -80,6 +84,8 @@ namespace Hanok.UI
             // 이전 페이즈의 가이드는 즉시 페이드아웃
             if (guidePanel != null && guidePanel.gameObject.activeSelf) guidePanel.Hide();
             if (_sequence != null) StopCoroutine(_sequence);
+            // 이전 페이즈의 인트로 카드가 남아있으면 즉시 숨김 (전환 중 카메라 따라 도는 잔상 방지)
+            if (introPanel != null) introPanel.HideImmediate();
 
             // 진행 중이던 인트로가 중간에 끊겨 손이 숨겨진 채 남지 않도록 방어적으로 복구.
             // (새 페이즈가 인트로를 다시 띄우면 ShowSequence에서 곧바로 다시 숨김)
@@ -87,6 +93,9 @@ namespace Hanok.UI
 
             // 이전 페이즈의 전용 오버레이(목재 캔버스, 기둥 가이드 등)를 모두 숨김. 현재 페이즈 것은 인트로 후 다시 노출.
             HideAllPostIntroReveals();
+
+            // 이 씬에서 억제 대상 페이즈면 인트로/가이드 생략 (PhaseIntroData는 공유 에셋이라 씬별 제어는 여기서).
+            if (suppressIntroPhases != null && System.Array.IndexOf(suppressIntroPhases, phase) >= 0) return;
 
             if (data == null) return;
             var entry = data.Find(phase);
@@ -104,7 +113,10 @@ namespace Hanok.UI
             if (showIntro)
             {
                 if (introShowDelay > 0f) yield return new WaitForSeconds(introShowDelay);
-                SetHandsHiddenForIntro(true);   // 타이틀이 뜨는 순간 체험자 손 숨김
+                // 카메라 전환(Cinemachine 블렌드)이 끝날 때까지 대기 — PhaseUI_Canvas가 ScreenSpace-Camera라
+                // 블렌드 도중 인트로 카드를 띄우면 카드가 카메라를 따라 회전하며 깜빡임(특히 차경처럼 긴 전환).
+                yield return WaitForCameraSettle();
+                SetHandsHiddenForIntro(true);   // 블렌드가 끝난 뒤, 타이틀이 뜨는 순간 체험자 손 숨김
                 introPanel.Show(entry.title, entry.body, entry.introSprite);
 
                 float introTotal = introPanel.fadeInDuration + introPanel.holdDuration + introPanel.fadeOutDuration;
@@ -133,6 +145,15 @@ namespace Hanok.UI
             _sequence = null;
         }
 
+        /// <summary>카메라 전환(Cinemachine 블렌드)이 끝날 때까지 대기. 블렌드가 없으면 즉시 반환.</summary>
+        private IEnumerator WaitForCameraSettle()
+        {
+            var brain = UnityEngine.Object.FindAnyObjectByType<Unity.Cinemachine.CinemachineBrain>();
+            if (brain == null) yield break;
+            float guard = 0f;
+            while (brain.IsBlending && guard < 3f) { guard += Time.deltaTime; yield return null; }
+        }
+
         private PostIntroReveal FindReveal(ScenarioManager.ScenarioPhase phase)
         {
             if (postIntroReveals == null) return null;
@@ -144,9 +165,7 @@ namespace Hanok.UI
         {
             var r = FindReveal(phase);
             if (r == null || r.canvasGroup == null) return;
-            r.canvasGroup.alpha = 0f;
-            r.canvasGroup.interactable = false;
-            r.canvasGroup.blocksRaycasts = false;
+            StartCoroutine(FadeOutCanvas(r.canvasGroup, r.fadeDuration));
         }
 
         private void HideAllPostIntroReveals()
@@ -155,10 +174,31 @@ namespace Hanok.UI
             foreach (var r in postIntroReveals)
             {
                 if (r == null || r.canvasGroup == null) continue;
-                r.canvasGroup.alpha = 0f;
-                r.canvasGroup.interactable = false;
-                r.canvasGroup.blocksRaycasts = false;
+                StartCoroutine(FadeOutCanvas(r.canvasGroup, r.fadeDuration));
             }
+        }
+
+        private IEnumerator FadeOutCanvas(CanvasGroup cg, float dur)
+        {
+            if (cg == null) yield break;
+            // 이미 안 보이면 코루틴 낭비 안 함 (시작 시 깜빡임 방지)
+            if (cg.alpha <= 0.001f)
+            {
+                cg.alpha = 0f; cg.interactable = false; cg.blocksRaycasts = false;
+                yield break;
+            }
+            cg.interactable = false;
+            cg.blocksRaycasts = false;
+            float t = 0f;
+            float start = cg.alpha;
+            float d = Mathf.Max(0.001f, dur);
+            while (t < d)
+            {
+                t += Time.deltaTime;
+                cg.alpha = Mathf.Lerp(start, 0f, t / d);
+                yield return null;
+            }
+            cg.alpha = 0f;
         }
 
         private void RevealPostIntro(ScenarioManager.ScenarioPhase phase)
@@ -199,16 +239,6 @@ namespace Hanok.UI
             var r = FindReveal(phase);
             if (r != null && r.canvasGroup != null)
                 StartCoroutine(FadeOutCanvas(r.canvasGroup, r.fadeDuration));
-        }
-
-        private IEnumerator FadeOutCanvas(CanvasGroup cg, float dur)
-        {
-            float start = cg.alpha;
-            float t = 0f;
-            while (t < dur) { t += Time.deltaTime; cg.alpha = Mathf.Lerp(start, 0f, dur <= 0f ? 1f : t / dur); yield return null; }
-            cg.alpha = 0f;
-            cg.interactable = false;
-            cg.blocksRaycasts = false;
         }
 
 #if UNITY_EDITOR

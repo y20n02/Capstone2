@@ -161,6 +161,12 @@ public class ScenarioManager : MonoBehaviour
         if (kb.backslashKey.wasPressedThisFrame) GoToPhaseIndex(12);
         // Space는 마루도리(박수)/마루기와(망치) 입력으로 쓰이므로 그 페이즈에선 페이즈 점프 막음
         if (kb.spaceKey.wasPressedThisFrame && !SpaceIsConsumedByPhase())  AdvancePhase();
+        // F = 기단 슬램 강제 발화 (립모션 없이 후처리 테스트용)
+        if (kb.fKey.wasPressedThisFrame && CurrentPhase == ScenarioPhase.Adaptation)
+            DebugForceFloorSlam();
+        // R = 서까래 스와이프 강제 발화
+        if (kb.rKey.wasPressedThisFrame && CurrentPhase == ScenarioPhase.Rafter)
+            DebugForceRafterSwipe();
 #else
         // 1~9 -> phase array index 0~8, 0 -> 9, - -> 10, = -> 11, \ -> 12
         for (int i = 0; i < 9; i++)
@@ -173,7 +179,30 @@ public class ScenarioManager : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Backslash)) GoToPhaseIndex(12);
         // Space는 마루도리(박수)/마루기와(망치) 입력으로 쓰이므로 그 페이즈에선 페이즈 점프 막음
         if (Input.GetKeyDown(KeyCode.Space) && !SpaceIsConsumedByPhase())     AdvancePhase();
+        // F = 기단(Adaptation) 페이즈에서 슬램(망치 3타 확정) 연출 강제 발화 — 립모션 없이 페이드아웃 등 후처리 테스트용
+        if (Input.GetKeyDown(KeyCode.F) && CurrentPhase == ScenarioPhase.Adaptation)
+            DebugForceFloorSlam();
+        // R = 서까래(Rafter) 페이즈에서 스와이프 강제 발화 (립모션 없이 적층 트리거)
+        if (Input.GetKeyDown(KeyCode.R) && CurrentPhase == ScenarioPhase.Rafter)
+            DebugForceRafterSwipe();
 #endif
+    }
+
+    void DebugForceFloorSlam()
+    {
+        var floor = FindObjectOfType<FloorScaleController>();
+        if (floor != null && floor.onSlamStart != null)
+        {
+            floor.onSlamStart.Invoke();
+            Debug.Log("[ScenarioManager DEBUG] F키 → FloorScaleController.onSlamStart 강제 발화");
+        }
+    }
+
+    void DebugForceRafterSwipe()
+    {
+        var rafter = FindObjectOfType<Hanok.Interaction.RafterPhaseController>();
+        if (rafter != null) rafter.DebugForceSwipe();
+        else Debug.LogWarning("[ScenarioManager DEBUG] RafterPhaseController 못 찾음");
     }
 
     /// <summary>현재 페이즈가 Space 키를 자체 입력으로 쓰면 true (디버그 페이즈 점프 막음).</summary>

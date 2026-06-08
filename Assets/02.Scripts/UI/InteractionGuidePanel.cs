@@ -147,6 +147,14 @@ namespace Hanok.UI
                 if (actionButtonText != null) { actionButtonText.gameObject.SetActive(true); actionButtonText.text = fullActionLabel; }
             }
 
+            // 액션 버튼 자체에 CanvasGroup이 있으면(모션영상 종료 시 MotionDemoVideo.hideWithVideo가 0으로 내리는 케이스 — 예: 목재)
+            // 패널을 새로 띄울 때마다 다시 보이게 리셋. 공유 패널이 여러 페이즈에 쓰여도 버튼이 숨은 채 남지 않도록.
+            if (actionButtonRoot != null)
+            {
+                var actionCg = actionButtonRoot.GetComponent<CanvasGroup>();
+                if (actionCg != null) { actionCg.alpha = 1f; actionCg.interactable = true; actionCg.blocksRaycasts = true; }
+            }
+
             if (!gameObject.activeSelf) gameObject.SetActive(true);
             if (_routine != null) StopCoroutine(_routine);
             _routine = StartCoroutine(FadeIn());
