@@ -45,6 +45,14 @@ public class HammerVisualFollower : MonoBehaviour
     [Tooltip("Y축(yaw, 좌우) 잠금.")]
     public bool lockYAxis = false;
 
+    [Header("Thumb Align (망치를 엄지 방향으로)")]
+    [Tooltip("ON: 손바닥 비틀기(roll)와 무관하게 망치 '위'를 항상 손의 엄지 쪽으로 정렬. 주먹 쥐고 휘두르는 자세에 맞음. lockToWorldOrientation/축잠금보다 우선.")]
+    public bool alignUpToThumb = false;
+    [Tooltip("엄지 방향이 반대로 나오면(망치 머리가 새끼손가락 쪽이면) 켜서 뒤집기.")]
+    public bool flipThumbDir = false;
+    [Tooltip("엄지 방향 정렬 시 떨림 흡수 강도. 낮을수록 부드러움(떨림↓)·약간 느림, 높을수록 즉각·떨림↑. 휘두를 때 흔들리면 낮춰라. 8 권장.")]
+    public float thumbSmoothSpeed = 8f;
+
     [Header("Smoothing")]
     public float positionLerpSpeed = 24f;
     public float rotationLerpSpeed = 24f;
@@ -83,6 +91,8 @@ public class HammerVisualFollower : MonoBehaviour
     private Quaternion RotationOffset => Quaternion.Euler(rotationOffset);
     private bool _wasStriking;
     private float _visibleUntil;
+    private Vector3 _smoothedThumb;   // 엄지방향 정렬 스무딩 (휘두를 때 떨림 흡수)
+    private bool _thumbInit;
 
     // ── Fly-In 런타임 상태 ──
     private bool _flyingIn;
@@ -254,6 +264,24 @@ public class HammerVisualFollower : MonoBehaviour
         Vector3 palm = bestHand.PalmPosition;
         Vector3 forward = bestHand.Direction.normalized;
         Vector3 up = (-bestHand.PalmNormal).normalized;
+
+        // 엄지 방향 정렬 — 손바닥 roll과 무관하게 망치 '위'를 손의 엄지(radial) 방향으로.
+        // 주먹 쥐고 손바닥을 옆으로 향한 채 휘둘러도 망치 머리가 엄지 쪽을 향하게 한다.
+        if (alignUpToThumb)
+        {
+            Vector3 thumb = Vector3.Cross(forward, bestHand.PalmNormal.normalized).normalized;
+            if (bestHand.IsLeft) thumb = -thumb;
+            if (flipThumbDir) thumb = -thumb;
+            if (thumb.sqrMagnitude > 0.0001f)
+            {
+                // 엄지방향을 시간적으로 스무딩 — 빠른 휘두름 시 손 데이터 노이즈로 인한 떨림(roll) 흡수.
+                // forward(스윙)는 그대로 빠르게 따라가므로 휘두름 반응은 유지된다.
+                if (_thumbInit)
+                    _smoothedThumb = Vector3.Slerp(_smoothedThumb, thumb, 1f - Mathf.Exp(-thumbSmoothSpeed * Time.deltaTime));
+                else { _smoothedThumb = thumb; _thumbInit = true; }
+                up = _smoothedThumb.normalized;
+            }
+        }
 
         if (forward.sqrMagnitude < 0.0001f || up.sqrMagnitude < 0.0001f)
             return false;

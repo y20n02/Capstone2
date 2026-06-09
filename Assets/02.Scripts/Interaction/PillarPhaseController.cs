@@ -118,6 +118,12 @@ public class PillarPhaseController : MonoBehaviour
     [Tooltip("연결되면 매 프레임 IsHeightValid 값을 hammerModeController.canToggle에 set. 와이어 빨간색이면 토글 거부.")]
     public HammerModeController hammerModeController;
 
+    [Header("── 인트로 게이트 ──")]
+    [Tooltip("ON이면 페이즈 인트로 타이틀이 끝날 때까지(OnIntroFinished) 양손 조절·망치 입력을 차단한다. IsIntroActive는 카메라 전환 구간을 안 덮어서 보강 (보아지와 동일 방식).")]
+    public bool waitForIntro = true;
+    [Tooltip("안전장치: 인트로 완료 신호를 이 시간(초) 안에 못 받으면 자동으로 입력을 연다(영구 잠김 방지).")]
+    public float introMaxWait = 12f;
+
     [Header("── 이벤트 ──")]
     [Tooltip("3타 확정 → 스케일 잠금 직후 발화. 망치 버튼 토글 OFF 등에 사용.")]
     public UnityEvent onScaleLocked;
@@ -152,6 +158,8 @@ public class PillarPhaseController : MonoBehaviour
     private Vector3         _stoneBoundsCenter;
 
     private bool    _wasPinching;
+    private bool    _introGate;        // 페이즈 진입~인트로 끝까지 입력 차단
+    private float   _introGateUntil;   // 안전장치: 이 시각 지나면 신호 없이도 자동 해제
     private Vector3 _grabPalmStart;
     private Vector3 _grabPillarStart;
     private bool    _heldByLeft;
@@ -218,13 +226,28 @@ public class PillarPhaseController : MonoBehaviour
         _hammerHits.Clear();
         _adjustCount = 0;
         InitPillarPhase();
+
+        if (waitForIntro)
+        {
+            Hanok.UI.PhaseIntroController.OnIntroFinished += OnPillarIntroFinished;
+            _introGate = true;
+            _introGateUntil = Time.time + Mathf.Max(0f, introMaxWait);
+        }
     }
 
     void OnDisable()
     {
+        Hanok.UI.PhaseIntroController.OnIntroFinished -= OnPillarIntroFinished;
+        _introGate = false;
         StopAllCoroutines();
         StopGlow();
         RestorePillarColor();
+    }
+
+    // 인트로 타이틀이 끝나는 순간 PhaseIntroController가 호출 — 입력 차단 해제.
+    private void OnPillarIntroFinished(ScenarioManager.ScenarioPhase phase)
+    {
+        _introGate = false;
     }
 
     /// <summary>동기식 초기화. OnEnable에서 즉시 실행.</summary>
@@ -284,6 +307,12 @@ public class PillarPhaseController : MonoBehaviour
     void Update()
     {
         if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
+        // 페이즈 진입~인트로 끝(OnIntroFinished)까지 차단 — IsIntroActive는 카메라 전환 구간을 안 덮어서 보강.
+        if (_introGate)
+        {
+            if (Time.time >= _introGateUntil) _introGate = false;
+            else return;
+        }
         // 와이어 색에 따라 망치 토글 가드 갱신 — 높이 범위 밖이면 toggle 금지.
         if (hammerModeController != null)
             hammerModeController.SetCanToggle(IsHeightValid());
