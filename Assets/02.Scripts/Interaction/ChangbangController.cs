@@ -862,16 +862,18 @@ namespace Hanok.Interaction
             float toNext = Mathf.Abs(_nextAutoHitTime - hitTime);
             float minDelta = Mathf.Min(toPrev, toNext);
             bool hit = minDelta <= timingTolerance;
+            // 다음(=자동 망치가 아직 안 친) 박자에 맞춘 타격인지. 마지막 성공 시 자동 망치 누락 보정에 사용.
+            bool matchedNextBeat = toNext <= toPrev;
 
             if (logTransitions)
                 Debug.Log($"[ChangbangController] user swing Δ={minDelta:F3}s tol={timingTolerance:F3}s → {(hit ? "SUCCESS" : "MISS")}");
 
-            if (hit) OnSuccess();
+            if (hit) OnSuccess(matchedNextBeat);
             else OnMiss();
         }
 
         // ── 성공/실패 처리 ───────────────────────────────────────
-        private void OnSuccess()
+        private void OnSuccess(bool matchedNextBeat)
         {
             _successCount++;
             Debug.Log($"[ChangbangController] ✓ SUCCESS count NOW={_successCount}/{requiredSuccessCount}  (will complete? {(_successCount >= requiredSuccessCount)})");
@@ -887,8 +889,28 @@ namespace Hanok.Interaction
             {
                 _completed = true;
                 if (logTransitions) Debug.Log("[ChangbangController] ★ 창방 결구 완료");
+
+                // 마지막 타격이 '다음 박자'(자동 망치가 아직 안 친 박자)에 맞춰 완료된 경우,
+                // _completed=true로 Update가 멈추면 그 박자의 자동 망치 내려치기가 누락되어
+                // 자동 망치만 raised 상태로 멈춘다. 마저 한 번 내려쳐 '양쪽 동시 타격'으로 마무리.
+                if (matchedNextBeat && Time.time < _nextAutoHitTime)
+                    FireFinalAutoStrike();
+
                 StartCoroutine(CompletionRoutine());
             }
+        }
+
+        /// <summary>마지막 성공이 자동 박자보다 일찍 들어와 완료된 경우, 자동 망치가 그 박자를 마저 내려치게 한다.</summary>
+        private void FireFinalAutoStrike()
+        {
+            if (autoHammerVisual != null)
+            {
+                if (_autoHammerRoutine != null) StopCoroutine(_autoHammerRoutine);
+                _autoHammerRoutine = StartCoroutine(AutoHammerStrikeRoutine());
+            }
+            if (autoStrikeSound != null) autoStrikeSound.Play();
+            if (rightHitFX != null) rightHitFX.PlayImpact(ChangbangHitZone.ImpactKind.Auto);
+            if (autoBeatVfx != null) StartCoroutine(FireVfxBurst(autoBeatVfx, Mathf.Max(0f, autoVfxOffset)));
         }
 
         private void ApplyHammerMeshCorrection()

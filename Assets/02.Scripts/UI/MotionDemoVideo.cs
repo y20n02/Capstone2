@@ -39,6 +39,8 @@ namespace Hanok.UI
         private bool _running;
         private Coroutine _watch;
         private Coroutine _fade;
+        private Coroutine _endWatch;
+        private bool _boundaryHandled;   // 이번 재생 사이클의 클립 끝을 이미 처리했는지 (이벤트/폴링 중복 방지).
 
         private void Reset()
         {
@@ -116,14 +118,28 @@ namespace Hanok.UI
             _running = true;
             if (player != null)
             {
+                _boundaryHandled = false;
                 player.frame = 0;
                 player.Play();
+                // loopPointReached 이벤트가 일부 환경(RawImage 렌더 등)에서 누락돼 영상이 마지막
+                // 프레임에 멈춘 채 안 사라지는 문제 보강 — 재생 위치로도 클립 끝을 감지한다.
+                if (_endWatch != null) StopCoroutine(_endWatch);
+                _endWatch = StartCoroutine(WatchPlaybackEnd());
             }
         }
 
         private void OnClipEnded(VideoPlayer vp)
         {
             if (!_running) return;
+            HandleClipBoundary(vp);
+        }
+
+        /// <summary>클립 1회 종료 처리 — loopPointReached 이벤트와 재생위치 폴링 중 먼저 감지한 쪽이 호출.
+        /// _boundaryHandled로 같은 사이클의 중복 처리를 막는다.</summary>
+        private void HandleClipBoundary(VideoPlayer vp)
+        {
+            if (!_running || _boundaryHandled) return;
+            _boundaryHandled = true;
             _played++;
             if (_played >= Mathf.Max(1, playCount))
             {
@@ -136,7 +152,24 @@ namespace Hanok.UI
             {
                 vp.frame = 0;
                 vp.Play();
+                _boundaryHandled = false;   // 다음 반복 사이클을 위해 해제.
             }
+        }
+
+        /// <summary>재생 위치를 감시해 loopPointReached가 누락돼도 클립 끝을 직접 감지한다.</summary>
+        private IEnumerator WatchPlaybackEnd()
+        {
+            // 준비/길이 정보가 유효해질 때까지 대기.
+            while (player != null && (!player.isPrepared || player.length <= 0.01))
+                yield return null;
+
+            while (_running && player != null)
+            {
+                if (!_boundaryHandled && player.isPlaying && player.time >= player.length - 0.06)
+                    HandleClipBoundary(player);
+                yield return null;
+            }
+            _endWatch = null;
         }
 
         private IEnumerator FadeOutAndHide()
@@ -185,6 +218,7 @@ namespace Hanok.UI
             _running = false;
             if (_watch != null) { StopCoroutine(_watch); _watch = null; }
             if (_fade != null) { StopCoroutine(_fade); _fade = null; }
+            if (_endWatch != null) { StopCoroutine(_endWatch); _endWatch = null; }
             if (player != null && player.isPlaying) player.Stop();
         }
     }
