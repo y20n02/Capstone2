@@ -165,7 +165,9 @@ namespace Hanok.UI
 
             while (_running && player != null)
             {
-                if (!_boundaryHandled && player.isPlaying && player.time >= player.length - 0.06)
+                // isPlaying은 클립 끝에서 false가 되며 마지막 프레임에 멈추므로 조건에서 제외 —
+                // 재생위치(time)만으로 끝을 판정한다. (isPlaying을 넣었던 게 '1회 재생 후 안 사라짐' 버그였음)
+                if (!_boundaryHandled && player.length > 0.01 && player.time >= player.length - 0.06)
                     HandleClipBoundary(player);
                 yield return null;
             }
