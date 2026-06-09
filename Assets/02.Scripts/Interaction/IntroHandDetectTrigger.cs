@@ -42,6 +42,15 @@ public class IntroHandDetectTrigger : MonoBehaviour
     [Tooltip("립모션 손이 없을 때, 마우스 왼쪽 버튼을 누르고 있으면 '손 있음'으로 간주한다. 누르고 있는 동안 스캔 진행 → scanDuration 만큼 유지하면 완료. 버튼을 떼면 손을 뗀 것으로 간주(역재생).")]
     public bool mouseFallback = true;
 
+    [Header("스캔 사운드")]
+    [Tooltip("스캔 중 재생할 효과음 AudioSource(스캐닝). 스캔 시작 시 루프 재생, 완료/리셋 시 정지.")]
+    public AudioSource scanSound;
+    [Tooltip("스캔 효과음 클립(스캐닝).")]
+    public AudioClip scanClip;
+    [Range(0f, 1f)]
+    [Tooltip("스캔 효과음 볼륨(루프 재생이라 최대 1).")]
+    public float scanVolume = 1f;
+
     [Header("이벤트")]
     [Tooltip("손이 처음 감지되어 스캔이 시작될 때 1회 호출 (스캔 이펙트 ON)")]
     public UnityEvent onScanStart;
@@ -89,6 +98,7 @@ public class IntroHandDetectTrigger : MonoBehaviour
             {
                 scanning = true;
                 elapsed = 0f;
+                StartScanSound(); // 손 인식 → 스캔 시작, '스캐닝' 효과음 루프
                 onScanStart?.Invoke();
             }
 
@@ -99,6 +109,7 @@ public class IntroHandDetectTrigger : MonoBehaviour
             {
                 elapsed = scanDuration;
                 completed = true;
+                StopScanSound(); // 스캔 완료 → 효과음 정지
                 onScanComplete?.Invoke();
 
                 // 완료 연출을 담당하는 리스너(HanokStackController 등)가 있으면 autoAdvanceOnComplete=false로 두고,
@@ -126,6 +137,7 @@ public class IntroHandDetectTrigger : MonoBehaviour
                 {
                     elapsed = 0f;
                     scanning = false;
+                    StopScanSound(); // 역재생이 0에 도달 → 효과음 정지
                     onScanReset?.Invoke();   // 완전히 되감겨 idle로 복귀
                 }
             }
@@ -134,10 +146,25 @@ public class IntroHandDetectTrigger : MonoBehaviour
                 // 기존 동작: 손을 놓치면 즉시 리셋
                 scanning = false;
                 elapsed = 0f;
+                StopScanSound(); // 손 놓침 → 효과음 정지
                 onScanReset?.Invoke();
             }
             // rewind / reset 둘 다 꺼져 있으면 현재 진행도에서 일시정지 (scanning 유지)
         }
+    }
+
+    void StartScanSound()
+    {
+        if (scanSound == null) return;
+        if (scanClip != null) scanSound.clip = scanClip;
+        scanSound.loop = true;
+        scanSound.volume = scanVolume;
+        if (!scanSound.isPlaying) scanSound.Play();
+    }
+
+    void StopScanSound()
+    {
+        if (scanSound != null && scanSound.isPlaying) scanSound.Stop();
     }
 
     // 마우스 왼쪽 버튼 홀드 여부 (Old/New Input System 모두 대응)

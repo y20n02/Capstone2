@@ -33,6 +33,13 @@ namespace Hanok.Managers
         [Tooltip("자동 생성 시 sort order. 다른 UI 보다 위에 있어야 함.")]
         public int autoCanvasSortOrder = 32760;
 
+        /// <summary>
+        /// 씬을 떠나며 화면 페이드(검정)가 "시작되는 순간" 발생. 인자는 화면 페이드 시간(초).
+        /// 차경 BGM(SceneBGMFader) 등이 이 신호를 받아 화면과 동기화해 페이드아웃한다.
+        /// preDelay(감상 구간) 동안은 아직 발생하지 않으므로 그 사이 BGM은 유지된다.
+        /// </summary>
+        public static event System.Action<float> OnFadeStarted;
+
         void OnEnable() { StartCoroutine(FadeAndLoad()); }
 
         IEnumerator FadeAndLoad()
@@ -40,6 +47,9 @@ namespace Hanok.Managers
             EnsureFadeImage();
 
             if (preDelay > 0f) yield return new WaitForSeconds(preDelay); // 감상 등 대기 (페이드 이미지는 alpha 0이라 투명)
+
+            // 화면 페이드(검정) 시작을 외부에 알림 — 차경 BGM 등이 화면과 동기화해 페이드아웃하도록.
+            OnFadeStarted?.Invoke(fadeDuration);
 
             // alpha 0 → 1
             Color start = fadeColor; start.a = 0f;

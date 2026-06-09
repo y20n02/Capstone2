@@ -80,6 +80,17 @@ namespace Hanok.Interaction
         [Tooltip("requirePalmUp=ON일 때, PalmNormal.y가 이 값 이상이라야 인정 (1=완전히 위).")]
         [Range(0f, 1f)] public float palmUpMin = 0.3f;
 
+        [Header("Hammer Fly Sound")]
+        [Tooltip("망치 모드 ON(망치가 손으로 날아올 때) 재생할 효과음 AudioSource.")]
+        public AudioSource hammerFlySound;
+        [Tooltip("망치 날아옴 효과음 클립.")]
+        public AudioClip hammerFlyClip;
+        [Range(0f, 3f)]
+        [Tooltip("망치 날아옴 효과음 볼륨(1 초과면 증폭).")]
+        public float hammerFlyVolume = 1.5f;
+        [Tooltip("이 페이즈들에서는 '망치 날아옴' 효과음을 재생하지 않는다(예: 마루기와).")]
+        public ScenarioManager.ScenarioPhase[] hammerFlyMutePhases;
+
         [Header("Debug")]
         public bool startInHammerMode = false;
         public bool logTransitions = true;
@@ -265,12 +276,27 @@ namespace Hanok.Interaction
             if (toggleButtonImage != null)
                 toggleButtonImage.color = on ? activeColor : idleColor;
 
+            // 망치 모드 ON — 망치가 손으로 날아옴. 효과음. (지정 제외 페이즈에선 음소거)
+            if (on && hammerFlyClip != null && hammerFlySound != null && !IsHammerFlyMuted())
+                hammerFlySound.PlayOneShot(hammerFlyClip, hammerFlyVolume);
+
             // 이벤트 발행.
             if (on) onEnterHammerMode?.Invoke();
             else onExitHammerMode?.Invoke();
 
             if (logTransitions)
                 Debug.Log($"[HammerModeController] Hammer mode {(on ? "ON" : "OFF")}");
+        }
+
+        /// <summary>현재 페이즈가 hammerFlyMutePhases에 포함되면 망치 날아옴 효과음을 음소거.</summary>
+        private bool IsHammerFlyMuted()
+        {
+            if (hammerFlyMutePhases == null || hammerFlyMutePhases.Length == 0) return false;
+            if (ScenarioManager.Instance == null) return false;
+            var cur = ScenarioManager.Instance.CurrentPhase;
+            for (int i = 0; i < hammerFlyMutePhases.Length; i++)
+                if (hammerFlyMutePhases[i] == cur) return true;
+            return false;
         }
 
         private void OnDisable()

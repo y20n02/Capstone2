@@ -111,6 +111,11 @@ public class FloorScaleController : MonoBehaviour
     public bool fadeInChusokOnAppear = true;
 
     [Header("── 주초 낙하 (Lock 후 자동 연출) ──")]
+    [Tooltip("주초가 떨어지는 자동배치가 시작될 때 1회 재생할 효과음.")]
+    public AudioSource chusokDropSound;
+    [Range(0f, 3f)]
+    [Tooltip("주초 낙하 효과음 볼륨(1 초과면 증폭). 소리가 안 들리면 키우세요.")]
+    public float chusokDropVolume = 2.5f;
     [Tooltip("Lock 직후 카메라 전환 전 탑뷰 유지 시간 (초) — 사용자에게 결과를 잠시 보여줌")]
     public float topViewHoldTime = 1.0f;
     [Tooltip("주초 낙하 시 정면으로 전환할 카메라 이름 (비우면 카메라 유지)")]
@@ -1036,6 +1041,10 @@ public class FloorScaleController : MonoBehaviour
             if (cm != null) cm.SwitchCameraByName(chusokFrontCameraName);
             if (logTransitions) Debug.Log($"[FloorScaleController] 카메라 전환 → {chusokFrontCameraName} + 주초 낙하 시작");
         }
+
+        // 주초가 떨어지는 자동배치 시작 — 효과음 1회 (PlayOneShot으로 볼륨 증폭 가능).
+        if (chusokDropSound != null && chusokDropSound.clip != null)
+            chusokDropSound.PlayOneShot(chusokDropSound.clip, chusokDropVolume);
 
         int started = 0;
         for (int i = 0; i < chusokList.Length; i++)

@@ -52,6 +52,15 @@ public class BracketHammerStartController : MonoBehaviour
     [Tooltip("안전장치: 인트로 완료 신호를 이 시간(초) 안에 못 받으면 자동으로 입력을 연다(영구 잠김 방지).")]
     public float introMaxWait = 12f;
 
+    [Header("Sound")]
+    [Tooltip("보아지를 손으로 눌러(탁탁) 끼울 때마다 재생할 '보아지패기' 효과음 AudioSource.")]
+    public AudioSource boajiInsertSound;
+    [Tooltip("보아지패기 효과음 클립.")]
+    public AudioClip boajiInsertClip;
+    [Range(0f, 3f)]
+    [Tooltip("보아지패기 효과음 볼륨(1 초과면 증폭).")]
+    public float boajiInsertVolume = 2.5f;
+
     [Header("Debug")]
     public bool logTransitions = true;
 
@@ -120,6 +129,10 @@ public class BracketHammerStartController : MonoBehaviour
         _tapReady = false;
         float fromProgress = _progress;
         _tapCount++;
+
+        // 보아지를 한 번 눌러(탁) 끼워 넣을 때마다 — 보아지패기 효과음.
+        if (boajiInsertClip != null && boajiInsertSound != null)
+            boajiInsertSound.PlayOneShot(boajiInsertClip, boajiInsertVolume);
         int safeRequiredTaps = Mathf.Max(1, requiredTaps);
         _progress = Mathf.Clamp01(_tapCount / (float)safeRequiredTaps);
 

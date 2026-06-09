@@ -50,6 +50,18 @@ namespace Hanok.Interaction
         public AudioClip clipSuccessKkachi; // 까치
         public AudioClip clipFailKkamagwi;  // 까마귀
         public AudioClip clipHammerTuk;     // 망치 뚝딱
+        [Tooltip("마루도리가 좌우로 흔들리는(스윙) 동안 재생할 루프 효과음 AudioSource.")]
+        public AudioSource swingAudioSource;
+        [Tooltip("스윙 루프 클립(왔다갔다). 박수 판정 시 일시정지, 실패 후 재시작 시 재개, 성공 시 정지.")]
+        public AudioClip swingLoopClip;
+        [Range(0f, 1f)]
+        [Tooltip("스윙 루프음 볼륨(루프 재생이라 최대 1).")]
+        public float swingVolume = 1f;
+        [Tooltip("마루도리가 성공해 정확한 위치로 끼워질 때 1회 재생할 효과음.")]
+        public AudioClip clipFitted;
+        [Range(0f, 3f)]
+        [Tooltip("마루도리 끼움음 볼륨(1 초과면 증폭).")]
+        public float fittedVolume = 2f;
 
         [Header("── Hammer (실패 보정용) ──")]
         [Tooltip("실패 시 마루도리 위에 나타나서 뚝딱뚝딱할 망치 GameObject. 항상 인스펙터에서 활성 상태로 두면 OnEnable 시 자동 숨김.")]
@@ -274,6 +286,9 @@ namespace Hanok.Interaction
             _oscStartTime = Time.time;
             _oscillating = true;
 
+            // 흔들림 시작 — 스윙 루프 효과음 재생/재개(왔다갔다).
+            StartSwingSound();
+
             // 흔들림이 실제로 시작되는 이 시점에 손동작 데모 영상 재생 (인트로 직후가 아니라)
             if (handDemoVideo != null) handDemoVideo.PlayDemo();
         }
@@ -294,6 +309,7 @@ namespace Hanok.Interaction
             _judged = true;
             _oscillating = false;
             _attempts++;
+            PauseSwingSound(); // 박수 쳐서 내려오는 동안 스윙음 일시정지
 
             // X축 거리만 판정 (Y는 호버 높이로 일정함)
             float dx = Mathf.Abs(targetMarudori.position.x - _snapWorldPos.x);
@@ -356,6 +372,7 @@ namespace Hanok.Interaction
 
         IEnumerator SuccessSnap()
         {
+            StopSwingSound(); // 성공 — 스윙음 종료
             PlayClip(clipSuccessKkachi);
             // 성공 — 까치 슉
             if (magpieOnSuccess != null) {
@@ -375,6 +392,10 @@ namespace Hanok.Interaction
                 yield return null;
             }
             targetMarudori.position = _snapWorldPos;
+
+            // 정확한 위치에 끼워지는 순간 — 끼움 효과음 (PlayOneShot으로 볼륨 증폭 가능).
+            if (clipFitted != null && audioSource != null)
+                audioSource.PlayOneShot(clipFitted, fittedVolume);
 
             yield return new WaitForSeconds(0.3f);
             yield return FadeInOthers();
@@ -545,6 +566,31 @@ namespace Hanok.Interaction
         {
             if (clip == null || audioSource == null) return;
             audioSource.PlayOneShot(clip);
+        }
+
+        // ── 스윙 루프음 (왔다갔다) — 재생/일시정지/정지 ──
+        void StartSwingSound()
+        {
+            if (swingAudioSource == null) return;
+            if (swingLoopClip != null && swingAudioSource.clip != swingLoopClip)
+                swingAudioSource.clip = swingLoopClip;
+            swingAudioSource.loop = true;
+            swingAudioSource.volume = swingVolume;
+            if (!swingAudioSource.isPlaying)
+            {
+                swingAudioSource.UnPause();                              // 일시정지였으면 이어서
+                if (!swingAudioSource.isPlaying) swingAudioSource.Play(); // 처음이면 새로 재생
+            }
+        }
+
+        void PauseSwingSound()
+        {
+            if (swingAudioSource != null && swingAudioSource.isPlaying) swingAudioSource.Pause();
+        }
+
+        void StopSwingSound()
+        {
+            if (swingAudioSource != null) swingAudioSource.Stop();
         }
 
         void SpawnHitEffect(Vector3 worldPos)

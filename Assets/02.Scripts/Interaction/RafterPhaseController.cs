@@ -41,6 +41,15 @@ namespace Hanok.Interaction
         [Tooltip("AdvancePhase 호출 전 추가 대기 시간 (마지막 서까래 보고 음미할 시간).")]
         public float advanceDelay = 1.5f;
 
+        [Header("── Sound ──")]
+        [Tooltip("서까래가 스와이프 후 따라락 내려오기 시작할 때 재생할 효과음 AudioSource.")]
+        public AudioSource rafterDropSound;
+        [Tooltip("서까래 내려오는 효과음 클립.")]
+        public AudioClip rafterDropClip;
+        [Range(0f, 3f)]
+        [Tooltip("서까래 효과음 볼륨(1 초과면 증폭).")]
+        public float rafterDropVolume = 1.5f;
+
         [Header("── Events ──")]
         [Tooltip("스와이프 감지되어 적층 시작 직후.")]
         public UnityEvent onStackStarted;
@@ -126,6 +135,10 @@ namespace Hanok.Interaction
             _phase = Phase.Animating;
             swipeDetector.enabled = false; // 중복 트리거 방지
             Debug.Log("[RafterPhase] 스와이프 감지 → 적층 시작");
+
+            // 서까래가 따라락 내려오기 시작 — 효과음.
+            if (rafterDropClip != null && rafterDropSound != null)
+                rafterDropSound.PlayOneShot(rafterDropClip, rafterDropVolume);
 
             onStackStarted?.Invoke();
             stackAnimator.PlayStackAnimation();

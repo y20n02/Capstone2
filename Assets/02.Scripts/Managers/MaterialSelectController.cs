@@ -188,6 +188,15 @@ public class MaterialSelectController : MonoBehaviour
     [Tooltip("현재 활성화된 카테고리의 옵션 인스턴스들")]
     [HideInInspector] public List<Hanok.Interaction.MaterialOptionSphere> spawnedOptions = new List<Hanok.Interaction.MaterialOptionSphere>();
 
+    [Header("선택 효과음")]
+    [Tooltip("옵션 선택 및 '이 재료 선택하기' 확정 시 재생할 핀치 선택음 AudioSource.")]
+    public AudioSource selectAudioSource;
+    [Tooltip("재료 선택 효과음 클립(건축재선택).")]
+    public AudioClip selectClip;
+    [Range(0f, 3f)]
+    [Tooltip("재료 선택 효과음 볼륨(1 초과면 증폭).")]
+    public float selectVolume = 1.5f;
+
     [Header("이벤트")]
     public UnityEvent onAllSelectionsComplete;
 
@@ -856,6 +865,8 @@ public class MaterialSelectController : MonoBehaviour
         UpdateTagPills(cat, cat.options[thumbnailIndex]);
 
         if (nextButton != null) nextButton.interactable = true;
+
+        PlaySelectSound(); // 옵션을 핀치로 선택한 순간
     }
 
     void PreviewFirstValidOption(MaterialCategory category)
@@ -904,6 +915,7 @@ public class MaterialSelectController : MonoBehaviour
             return;
         }
 
+        // 최종 확정음은 NextButton에 붙인 ButtonClickSound가 담당(중복 방지).
         Selections[cat.categoryName] = cat.options[cat.selectedIndex];
         ApplyMaterialToActualTargets(cat, cat.options[cat.selectedIndex]);
         Debug.Log($"[MaterialSelect] {cat.categoryName} ?좏깮: {cat.options[cat.selectedIndex].optionName}");
@@ -932,6 +944,12 @@ public class MaterialSelectController : MonoBehaviour
         }
 
         LoadCategory(nextIndex);
+    }
+
+    void PlaySelectSound()
+    {
+        if (selectClip != null && selectAudioSource != null)
+            selectAudioSource.PlayOneShot(selectClip, selectVolume);
     }
 
     void UpdateDots()

@@ -117,6 +117,11 @@ namespace Hanok.Interaction
         public AudioSource snapSound;     // 스냅 순간
         public AudioSource hammerTapSound; // 매 hit
         public AudioSource completeSound; // 모든 작업 완료
+        [Tooltip("스와이프로 주두가 한 스텝 회전할 때마다 재생할 소리.")]
+        public AudioSource rotateSound;   // 회전 스텝마다
+        [Range(0f, 3f)]
+        [Tooltip("주두 회전 효과음 볼륨(1 초과면 증폭).")]
+        public float rotateVolume = 1.5f;
 
         [Header("Events")]
         public UnityEvent onSnapped;
@@ -322,6 +327,9 @@ namespace Hanok.Interaction
         {
             _swipeRotating = true;
             _holdTimer = 0f; // 회전이 시작되면 스냅 홀드 타이머 리셋
+            // 주두가 돌아가는 순간 효과음 (PlayOneShot으로 볼륨 증폭 가능)
+            if (rotateSound != null && rotateSound.clip != null)
+                rotateSound.PlayOneShot(rotateSound.clip, rotateVolume);
             Quaternion fromRot = targetJudu.localRotation;
             Quaternion toRot = fromRot * Quaternion.Euler(0f, deltaDeg, 0f);
 

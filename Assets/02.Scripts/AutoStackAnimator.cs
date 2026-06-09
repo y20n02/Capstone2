@@ -47,6 +47,17 @@ namespace Hanok
         [Tooltip("Awake 시 자동으로 Prepare (캐싱 + 비활성화).")]
         [SerializeField] private bool prepareOnAwake = true;
 
+        [Header("── Sound / BGM ──")]
+        [Tooltip("적층이 시작될 때 1회 재생할 효과음 AudioSource (예: 대들보-나비장 사이 자동적층).")]
+        public AudioSource stackSound;
+        [Tooltip("적층 시작 효과음 클립.")]
+        public AudioClip stackClip;
+        [Range(0f, 3f)]
+        [Tooltip("적층 효과음 볼륨(1 초과면 증폭).")]
+        public float stackVolume = 1.5f;
+        [Tooltip("ON이면 적층 진행 중 배경음(BGMManager)을 살짝 낮췄다가 끝나면 복귀.")]
+        public bool duckBgmWhileStacking = false;
+
         [Header("── Events ──")]
         public UnityEvent OnStackComplete;
 
@@ -66,6 +77,13 @@ namespace Hanok
         void OnEnable()
         {
             if (playOnEnable) PlayStackAnimation();
+        }
+
+        void OnDisable()
+        {
+            // 적층 도중 페이즈가 바뀌어도 배경음 덕킹이 풀리도록 복귀.
+            if (duckBgmWhileStacking && BGMManager.Instance != null)
+                BGMManager.Instance.DuckExit();
         }
 
         void Update()
@@ -183,6 +201,13 @@ namespace Hanok
         private IEnumerator StackCo()
         {
             if (startDelay > 0f) yield return new WaitForSeconds(startDelay);
+
+            // 적층 시작 — 효과음 1회 + (옵션) 배경음 구간 덕킹.
+            if (stackClip != null && stackSound != null)
+                stackSound.PlayOneShot(stackClip, stackVolume);
+            if (duckBgmWhileStacking && BGMManager.Instance != null)
+                BGMManager.Instance.DuckEnter();
+
             var delay = new WaitForSeconds(cellDelay);
             for (int i = 0; i < _entries.Count; i++)
             {
@@ -191,6 +216,10 @@ namespace Hanok
             }
             yield return new WaitForSeconds(fallDuration);
             _running = null;
+
+            if (duckBgmWhileStacking && BGMManager.Instance != null)
+                BGMManager.Instance.DuckExit();
+
             OnStackComplete?.Invoke();
         }
 

@@ -88,6 +88,17 @@ public class AutoAssemblySequencer : MonoBehaviour
     public AudioClip[] partLandSounds;
     [Range(0f, 1f)] public float soundVolume = 0.7f;
 
+    [Header("Sequence Sound / BGM Duck")]
+    [Tooltip("자동적층이 시작될 때 1회 재생할 효과음 AudioSource (예: '대들보-나비장 사이 자동적층'). 비우면 재생 안 함.")]
+    public AudioSource sequenceAudioSource;
+    [Tooltip("자동적층 시작 효과음 클립. sequenceAudioSource로 PlayOneShot.")]
+    public AudioClip sequenceStartClip;
+    [Range(0f, 3f)]
+    [Tooltip("자동적층 시작 효과음 볼륨(1 초과면 증폭). 소리가 안 들리면 키우세요.")]
+    public float sequenceStartVolume = 2.5f;
+    [Tooltip("ON이면 이 자동적층이 진행되는 동안 배경음(BGMManager)을 살짝 낮췄다가 끝나면 원래대로 복귀한다.")]
+    public bool duckBgmWhileRunning = false;
+
     [Header("Pre-start Visibility")]
     [Tooltip("Hide all registered parts until this sequence starts.")]
     public bool hidePartsUntilStart = false;
@@ -190,6 +201,9 @@ public class AutoAssemblySequencer : MonoBehaviour
     {
         if (runningRoutine != null) StopCoroutine(runningRoutine);
         runningRoutine = null;
+        // 진행 중이던 적층이 중단돼도 배경음 덕킹이 풀리지 않는 일이 없게 복귀.
+        if (IsRunning && duckBgmWhileRunning && BGMManager.Instance != null)
+            BGMManager.Instance.DuckExit();
         IsRunning = false;
     }
 
@@ -213,6 +227,12 @@ public class AutoAssemblySequencer : MonoBehaviour
     {
         IsRunning = true;
         if (logTransitions) Debug.Log($"[{name}] Sequence started. Parts: {parts.Count}");
+
+        // 자동적층 시작 — 효과음 1회 + (옵션) 배경음 구간 덕킹 시작.
+        if (sequenceStartClip != null && sequenceAudioSource != null)
+            sequenceAudioSource.PlayOneShot(sequenceStartClip, sequenceStartVolume);
+        if (duckBgmWhileRunning && BGMManager.Instance != null)
+            BGMManager.Instance.DuckEnter();
 
         finalPositions = new Vector3[parts.Count];
         baseScales     = new Vector3[parts.Count];
@@ -263,6 +283,10 @@ public class AutoAssemblySequencer : MonoBehaviour
         }
 
         if (completionPause > 0f) yield return new WaitForSeconds(completionPause);
+
+        // 자동적층 종료 — 구간 덕킹 복귀(배경음 원래 크기로).
+        if (duckBgmWhileRunning && BGMManager.Instance != null)
+            BGMManager.Instance.DuckExit();
 
         if (logTransitions) Debug.Log($"[{name}] Sequence complete.");
         FireComplete();

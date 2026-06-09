@@ -54,6 +54,13 @@ public class LeapUIPinchSelector : MonoBehaviour
     public float hoverScale = 1.25f;
     public float pressedScale = 0.9f;
 
+    [Header("Audio")]
+    [Tooltip("핀치로 버튼을 선택(클릭)할 때 재생할 효과음 AudioSource. 비우면 소리 없음.")]
+    public AudioSource pinchAudioSource;
+    [Tooltip("핀치 선택음 클립 (건축재/수막새 선택 등).")]
+    public AudioClip pinchClip;
+    [Range(0f, 1f)] public float pinchVolume = 1f;
+
     [Header("Debug")]
     public bool createEventSystemIfMissing = true;
     public bool logClicks = true;
@@ -224,6 +231,10 @@ public class LeapUIPinchSelector : MonoBehaviour
         ExecuteEvents.Execute(button.gameObject, _pointerData, ExecuteEvents.pointerDownHandler);
         ExecuteEvents.Execute(button.gameObject, _pointerData, ExecuteEvents.pointerUpHandler);
         ExecuteEvents.Execute(button.gameObject, _pointerData, ExecuteEvents.pointerClickHandler);
+
+        // 핀치로 선택(버튼 클릭)이 성사된 순간 — 핀치 선택음.
+        if (pinchClip != null && pinchAudioSource != null)
+            pinchAudioSource.PlayOneShot(pinchClip, pinchVolume);
 
         if (logClicks) Debug.Log($"[LeapUIPinchSelector] Clicked {button.name}");
     }

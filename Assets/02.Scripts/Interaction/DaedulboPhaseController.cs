@@ -78,6 +78,15 @@ namespace Hanok.Interaction
         public bool autoAdvance = true;
         public float advanceDelay = 1.2f;
 
+        [Header("Sound")]
+        [Tooltip("대들보가 정위치에 스냅(안착) 완료될 때 재생할 효과음 AudioSource (대들보자동적층).")]
+        public AudioSource beamSnapSound;
+        [Tooltip("대들보 스냅 완료 효과음 클립.")]
+        public AudioClip beamSnapClip;
+        [Range(0f, 3f)]
+        [Tooltip("대들보 스냅 완료음 볼륨(1 초과면 증폭).")]
+        public float beamSnapVolume = 1.5f;
+
         [Header("Debug")]
         public bool logState = true;
 
@@ -213,6 +222,9 @@ namespace Hanok.Interaction
                 yield return null;
             }
             targetBeam.position = _seatPos; targetBeam.rotation = _seatRot;
+            // 대들보 스냅(안착) 완료 — 효과음 (대들보자동적층).
+            if (beamSnapClip != null && beamSnapSound != null)
+                beamSnapSound.PlayOneShot(beamSnapClip, beamSnapVolume);
             if (Hanok.Managers.EffectManager.Instance != null)
                 Hanok.Managers.EffectManager.Instance.PlayHammerEffect(_geomCenterSeat, 3f);
 

@@ -45,8 +45,6 @@ public class ButterflyPathLand : MonoBehaviour
     [Header("Sound Effects")]
     [Tooltip("효과음 재생용 AudioSource. 비우면 자동으로 추가됨.")]
     public AudioSource sfxAudioSource;
-    [Tooltip("나비가 날아오기 시작할 때 재생할 효과음 (나비 날아옴).")]
-    public AudioClip flyInClip;
     [Tooltip("나비가 앉아 파티클이 터지며 나비장으로 변신할 때 재생할 효과음 (나비 변신).")]
     public AudioClip transformClip;
     [Range(0f, 1f)]
@@ -80,9 +78,6 @@ public class ButterflyPathLand : MonoBehaviour
 
         // Show the butterfly at the start.
         SetButterflyVisible(true);
-
-        // 나비가 날아오기 시작 — '나비 날아옴' 효과음.
-        PlaySfx(flyInClip);
     }
 
     void Update()
@@ -168,6 +163,9 @@ public class ButterflyPathLand : MonoBehaviour
 
             // 파티클이 터지며 나비장으로 변신 — '나비 변신' 효과음.
             PlaySfx(transformClip);
+
+            // 변신하는 순간 배경음(BGM)을 잠깐 줄였다가 원래 볼륨으로 복귀시킨다(덕킹).
+            BGMManager.Instance?.DuckMomentary();
         }
     }
 

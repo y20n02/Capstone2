@@ -41,11 +41,11 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BumpScale: 3
+    - _BumpScale: 5
     - _Metallic: 0
     - _OcclusionStrength: 1
     - _Parallax: 0
-    - _Smoothness: 0
+    - _Smoothness: 0.2
     - _SpecularHighlightsToggle: 1
     - _TriplanarScale: 0.5
     m_Colors:
