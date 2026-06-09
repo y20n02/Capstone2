@@ -102,6 +102,14 @@ public class FloorScaleController : MonoBehaviour
     public float slamDuration = 0.4f;
     public GameObject slamFX;
 
+    [Header("── 단 확정 등장 (망치질 후) ──")]
+    [Tooltip("망치질 확정 후, 아래로 쌓인 실제 석축 단이 서서히 또렷해지는(alpha 페이드인) 시간(초). 이 연출이 끝난 뒤에 주초가 낙하한다.")]
+    public float revealFadeDuration = 0.6f;
+    [Tooltip("석축 단과 함께 서서히 드러낼 추가 오브젝트 (예: Nature 안의 연꽃·연잎). Nature 자체는 즉시 켜지되, 여기 지정한 것만 페이드인된다.")]
+    public GameObject[] revealFadeExtras;
+    [Tooltip("주초도 상공에 '생길 때' 서서히 드러낼지. ON이면 주초 등장 시 alpha 페이드인 후 낙하한다.")]
+    public bool fadeInChusokOnAppear = true;
+
     [Header("── 주초 낙하 (Lock 후 자동 연출) ──")]
     [Tooltip("Lock 직후 카메라 전환 전 탑뷰 유지 시간 (초) — 사용자에게 결과를 잠시 보여줌")]
     public float topViewHoldTime = 1.0f;
@@ -555,19 +563,24 @@ public class FloorScaleController : MonoBehaviour
         _tierCopies.Clear();
     }
 
-    /// <summary>확정 — 위로 쌓던 노란 복제본 제거하고, 미리 세팅된 아래쪽 실제 단(기단(1)/(2))을 단수만큼 켠다.</summary>
-    private void CommitTiersDownward()
+    /// <summary>확정 — 위로 쌓던 노란 복제본 제거하고, 미리 세팅된 아래쪽 실제 단(기단(1)/(2)) 중 단수에 해당하는 것을 가려낸다.
+    /// 켜야 할 단은 여기서 SetActive하지 않고 리스트로 반환(페이드인이 켜는 역할 담당), 꺼야 할 단만 즉시 끈다.</summary>
+    private List<GameObject> CommitTiersDownward()
     {
         ClearTierCopies();
+        var toReveal = new List<GameObject>();
         if (tierObjects != null)
         {
             for (int i = 0; i < tierObjects.Length; i++)
             {
+                if (tierObjects[i] == null) continue;
                 bool on = _currentTier >= (i + 2);   // [0]=2단, [1]=3단
-                if (tierObjects[i] != null) tierObjects[i].gameObject.SetActive(on);
+                if (on) toReveal.Add(tierObjects[i].gameObject);    // 켜는 건 FadeInObjects가 담당
+                else tierObjects[i].gameObject.SetActive(false);
             }
         }
         if (logTransitions) Debug.Log($"[FloorScaleController] 확정 — 아래쪽 {_currentTier}단 배치 (복제본 제거)");
+        return toReveal;
     }
 
     private void HideNature()
@@ -877,15 +890,28 @@ public class FloorScaleController : MonoBehaviour
         // 연출 시작 시점에 발화 — 망치 모드 자동 OFF 등 후처리 훅.
         if (onSlamStart != null) onSlamStart.Invoke();
 
-        // tier 모드: 확정 시 위로 쌓던 노란 복제본 제거 → 아래쪽 실제 단 배치 → Nature 단수 맞춰 켜기.
+        // tier 모드: 확정 시 위로 쌓던 노란 복제본 제거 → 아래쪽 실제 단 가려냄 → Nature 단수 맞춰 켜기.
+        List<GameObject> revealTiers = null;
         if (tierMode)
         {
-            CommitTiersDownward();
-            RevealNatureAtCurrentTier();
+            revealTiers = CommitTiersDownward();   // 켤 단은 아직 SetActive 안 함 (페이드인이 켬)
+            RevealNatureAtCurrentTier();           // Nature(지면/물)는 기존처럼 즉시 켬
         }
 
         // 1) 사용자가 양손으로 조절해 둔 현재 크기를 그대로 확정한다.
         ApplyPivotCompensation();
+
+        // 1-b) tier 모드: 아래로 쌓인 실제 석축 단 + 추가 오브젝트(Nature 안 연꽃·연잎)를 함께 서서히(alpha 0→1)
+        //      등장시키고, '다 나타날 때까지' 대기. 이 대기 덕분에 페이드인이 끝난 뒤에야 주초 낙하가 시작된다 — 서로 꼬이지 않음.
+        if (tierMode)
+        {
+            var fadeList = revealTiers ?? new List<GameObject>();
+            if (revealFadeExtras != null)
+                foreach (var extra in revealFadeExtras)
+                    if (extra != null) fadeList.Add(extra);
+            if (fadeList.Count > 0)
+                yield return StartCoroutine(FadeInObjects(fadeList, revealFadeDuration));
+        }
 
         // 2) Slam (살짝 꺼졌다 복귀) — tier 모드에선 기단(=건물)이 움직이면 안 되므로 스킵.
         if (!tierMode)
@@ -983,6 +1009,7 @@ public class FloorScaleController : MonoBehaviour
         float dropH = Mathf.Max(0.01f, chusokDropHeight);
         var targets = new Vector3[chusokList.Length];
         var starts  = new Vector3[chusokList.Length];
+        var chusokGOs = new List<GameObject>();
         for (int i = 0; i < chusokList.Length; i++)
         {
             if (chusokList[i] == null) continue;
@@ -991,7 +1018,12 @@ public class FloorScaleController : MonoBehaviour
             starts[i]  = targets[i] + Vector3.up * dropH;
             chusokList[i].position = starts[i];
             chusokList[i].gameObject.SetActive(true);
+            chusokGOs.Add(chusokList[i].gameObject);
         }
+
+        // 1-b) 주초가 상공에 '생길 때' 서서히 드러나도록 alpha 페이드인 (옵션). 다 드러난 뒤 탑뷰 유지/낙하로 진행.
+        if (fadeInChusokOnAppear && chusokGOs.Count > 0)
+            yield return StartCoroutine(FadeInObjects(chusokGOs, revealFadeDuration));
 
         // 2) 탑뷰 유지 — 주초들이 상공에 떠있는 모습을 위에서 감상
         if (topViewHoldTime > 0f)
@@ -1067,6 +1099,89 @@ public class FloorScaleController : MonoBehaviour
         Bounds b = rends[0].bounds;
         for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
         return chusok.position.y - b.min.y;
+    }
+
+    // ─────────────────────────────────────────────────
+    // 단 확정 등장 (alpha 페이드인) — NanganBuildController와 동일한 검증된 패턴
+    // ─────────────────────────────────────────────────
+
+    /// <summary>대상들을 켜고 머티리얼 alpha 0→1로 서서히 등장시킨 뒤, 머티리얼 설정을 원래(Opaque)대로 복원한다.</summary>
+    private IEnumerator FadeInObjects(List<GameObject> objects, float duration)
+    {
+        var rends = new List<Renderer>();
+        var restorers = new List<System.Action>();
+        foreach (var go in objects)
+        {
+            if (go == null) continue;
+            go.SetActive(true);
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || r is LineRenderer) continue;
+                rends.Add(r);
+                foreach (var mat in r.materials)
+                    if (mat != null) restorers.Add(MakeMaterialTransparent(mat));
+            }
+        }
+
+        // 첫 프레임 팝 방지 — 렌더 전에 alpha 0을 깔아둔다.
+        foreach (var r in rends) SetRendererAlpha(r, 0f);
+
+        float dur = Mathf.Max(0.0001f, duration);
+        float t = 0f;
+        while (t < dur)
+        {
+            t += Time.deltaTime;
+            float u = Mathf.Clamp01(t / dur);
+            foreach (var r in rends) SetRendererAlpha(r, u);
+            yield return null;
+        }
+        foreach (var r in rends) SetRendererAlpha(r, 1f);
+
+        // 머티리얼을 원래 Opaque 상태로 복원 — 렌더 상태가 꼬이지 않게.
+        foreach (var restore in restorers) restore?.Invoke();
+    }
+
+    private static void SetRendererAlpha(Renderer r, float alpha)
+    {
+        if (r == null) return;
+        foreach (var mat in r.materials)
+        {
+            if (mat == null) continue;
+            if (mat.HasProperty("_BaseColor"))
+            { var c = mat.GetColor("_BaseColor"); c.a = alpha; mat.SetColor("_BaseColor", c); }
+            else if (mat.HasProperty("_Color"))
+            { var c = mat.GetColor("_Color"); c.a = alpha; mat.SetColor("_Color", c); }
+        }
+    }
+
+    /// <summary>URP Lit/Simple Lit 머티리얼을 임시로 투명(알파 블렌드)으로 전환. 반환된 Action 호출 시 원상 복원.</summary>
+    private static System.Action MakeMaterialTransparent(Material mat)
+    {
+        float origSurface = mat.HasProperty("_Surface") ? mat.GetFloat("_Surface") : 0f;
+        int origSrc = mat.HasProperty("_SrcBlend") ? mat.GetInt("_SrcBlend") : (int)UnityEngine.Rendering.BlendMode.One;
+        int origDst = mat.HasProperty("_DstBlend") ? mat.GetInt("_DstBlend") : (int)UnityEngine.Rendering.BlendMode.Zero;
+        int origZW = mat.HasProperty("_ZWrite") ? mat.GetInt("_ZWrite") : 1;
+        int origQ = mat.renderQueue;
+
+        if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+        if (mat.HasProperty("_SrcBlend")) mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+        if (mat.HasProperty("_DstBlend")) mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+        if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
+        mat.DisableKeyword("_SURFACE_TYPE_OPAQUE");
+        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+
+        return () =>
+        {
+            if (mat == null) return;
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", origSurface);
+            if (mat.HasProperty("_SrcBlend")) mat.SetInt("_SrcBlend", origSrc);
+            if (mat.HasProperty("_DstBlend")) mat.SetInt("_DstBlend", origDst);
+            if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", origZW);
+            mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.EnableKeyword("_SURFACE_TYPE_OPAQUE");
+            mat.renderQueue = origQ;
+        };
     }
 
     // ─────────────────────────────────────────────────

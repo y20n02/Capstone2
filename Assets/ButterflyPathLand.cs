@@ -42,9 +42,21 @@ public class ButterflyPathLand : MonoBehaviour
     [Tooltip("나비장 모델이 등장한 직후 발화. NabijangGuidePanel의 GraphicGroupFader.FadeIn 등을 연결.")]
     public UnityEvent onNabijangAppeared;
 
+    [Header("Sound Effects")]
+    [Tooltip("효과음 재생용 AudioSource. 비우면 자동으로 추가됨.")]
+    public AudioSource sfxAudioSource;
+    [Tooltip("나비가 날아오기 시작할 때 재생할 효과음 (나비 날아옴).")]
+    public AudioClip flyInClip;
+    [Tooltip("나비가 앉아 파티클이 터지며 나비장으로 변신할 때 재생할 효과음 (나비 변신).")]
+    public AudioClip transformClip;
+    [Range(0f, 1f)]
+    public float sfxVolume = 1f;
+
 
     void Start()
     {
+        EnsureSfxSource();
+
         if (animator == null)
             animator = GetComponent<Animator>();
 
@@ -68,6 +80,9 @@ public class ButterflyPathLand : MonoBehaviour
 
         // Show the butterfly at the start.
         SetButterflyVisible(true);
+
+        // 나비가 날아오기 시작 — '나비 날아옴' 효과음.
+        PlaySfx(flyInClip);
     }
 
     void Update()
@@ -150,6 +165,9 @@ public class ButterflyPathLand : MonoBehaviour
         {
             glowParticle.transform.position = transform.position;
             glowParticle.Play();
+
+            // 파티클이 터지며 나비장으로 변신 — '나비 변신' 효과음.
+            PlaySfx(transformClip);
         }
     }
 
@@ -190,6 +208,22 @@ public class ButterflyPathLand : MonoBehaviour
                 renderer.enabled = visible;
             }
         }
+    }
+
+    void EnsureSfxSource()
+    {
+        if (sfxAudioSource == null)
+        {
+            sfxAudioSource = GetComponent<AudioSource>();
+            if (sfxAudioSource == null) sfxAudioSource = gameObject.AddComponent<AudioSource>();
+        }
+        sfxAudioSource.playOnAwake = false;
+    }
+
+    void PlaySfx(AudioClip clip)
+    {
+        if (clip != null && sfxAudioSource != null)
+            sfxAudioSource.PlayOneShot(clip, sfxVolume);
     }
     IEnumerator AdvanceAfterDelay()
     {
