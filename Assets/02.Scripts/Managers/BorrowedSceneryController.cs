@@ -152,6 +152,13 @@ public class BorrowedSceneryController : MonoBehaviour
     /// 그림은 이미 Snapped 상태라고 가정 — 파티클 → 그림 페이드아웃 → 배경 순차 등장 연출만 재생.
     /// </summary>
     public void PlayRevealSequence(PaintingFrame snappedPainting, GameObject[] revealTargets)
+        => PlayRevealSequence(snappedPainting, revealTargets, null, null);
+
+    /// <summary>
+    /// reveal 대상에 더해, 풍경 등장이 끝난 뒤 plane_tree/mountain/sky를
+    /// nothing(planeSwapOut)→계절(planeSwapIn) 것으로 교체한다.
+    /// </summary>
+    public void PlayRevealSequence(PaintingFrame snappedPainting, GameObject[] revealTargets, GameObject[] planeSwapOut, GameObject[] planeSwapIn)
     {
         if (_transitionRoutine != null) { StopCoroutine(_transitionRoutine); _transitionRoutine = null; }
 
@@ -167,6 +174,7 @@ public class BorrowedSceneryController : MonoBehaviour
             sceneryReveal.onAllRevealed.RemoveListener(HandleSceneryRevealed);
             sceneryReveal.onAllRevealed.AddListener(HandleSceneryRevealed);
             sceneryReveal.DeactivateAll();   // reveal 대상은 꺼두고 시작 → 순차 등장
+            sceneryReveal.SetPlaneSwap(planeSwapOut, planeSwapIn);   // 계절 plane은 꺼두고, reveal 마지막에 교체
         }
 
         _paintingFadeOutDone = false;

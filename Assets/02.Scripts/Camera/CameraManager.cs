@@ -84,8 +84,11 @@ namespace Hanok.Camera
         private void OnEnable()
         {
             GameManager.OnStateChanged += OnStateChanged;
-            if (ScenarioManager.Instance != null)
-                ScenarioManager.OnPhaseChanged += OnPhaseChanged;
+            // static 이벤트는 Instance 유무와 무관하게 구독 가능 → 조건 없이 한 번만 구독한다.
+            // 그래야 OnDisable의 -= 와 정확히 1:1로 짝이 맞아, 씬을 떠날 때 죽은 핸들러가
+            // OnPhaseChanged에 남지 않는다. (남으면 다음 씬에서 MissingReferenceException이 나
+            // 그 뒤 구독자 전체가 차단됨 — 차경 씬 왕복 후 페이즈가 안 넘어가던 원인)
+            ScenarioManager.OnPhaseChanged += OnPhaseChanged;
         }
 
         private void OnDisable()
@@ -96,9 +99,8 @@ namespace Hanok.Camera
 
         private void Start()
         {
-            // ScenarioManager 구독 (Awake 타이밍 문제 대비)
-            ScenarioManager.OnPhaseChanged += OnPhaseChanged;
-
+            // 구독은 OnEnable에서 1회만 한다. 여기서 또 += 하면 OnDisable의 -= 가 한 번뿐이라
+            // 씬을 떠날 때 죽은 핸들러가 OnPhaseChanged에 남는다(중복 구독 누수).
             if (GameManager.Instance != null)
                 OnStateChanged(GameManager.Instance.CurrentState);
         }

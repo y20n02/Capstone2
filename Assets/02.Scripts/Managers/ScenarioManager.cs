@@ -271,11 +271,35 @@ public class ScenarioManager : MonoBehaviour
 
         // onEnter 이벤트
         cfg.onEnter?.Invoke();
-        OnPhaseChanged?.Invoke(cfg.phase);
+        RaisePhaseChanged(cfg.phase);
 
         // 자동 전환
         if (cfg.autoAdvanceAfterSeconds > 0f)
             autoAdvanceCoroutine = StartCoroutine(AutoAdvance(cfg.autoAdvanceAfterSeconds));
+    }
+
+    /// <summary>
+    /// OnPhaseChanged 구독자를 개별 try-catch로 호출한다.
+    /// 씬 재로드로 파괴됐는데 구독 해제가 안 된 stale 핸들러가 예외(MissingReferenceException)를
+    /// 던져도 나머지 구독자 호출이 끊기지 않게 격리하고, 죽은 핸들러는 발견 즉시 구독에서 떼어낸다.
+    /// 차경 씬을 다녀와 한옥 씬이 재로드돼도 시나리오가 처음부터 끝까지 정상 진행되도록 보장한다.
+    /// </summary>
+    private static void RaisePhaseChanged(ScenarioPhase phase)
+    {
+        var handlers = OnPhaseChanged;
+        if (handlers == null) return;
+        foreach (var d in handlers.GetInvocationList())
+        {
+            var cb = (Action<ScenarioPhase>)d;
+            // 파괴된 MonoBehaviour 구독자(죽은 핸들러)는 호출하지 않고 구독에서 떼어낸다.
+            if (d.Target is UnityEngine.Object obj && obj == null)
+            {
+                OnPhaseChanged -= cb;
+                continue;
+            }
+            try { cb(phase); }
+            catch (System.Exception e) { Debug.LogException(e); }
+        }
     }
 
     IEnumerator AutoAdvance(float delay)

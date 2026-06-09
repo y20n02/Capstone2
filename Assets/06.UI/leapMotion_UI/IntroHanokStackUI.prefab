@@ -728,7 +728,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Complete!
+  m_text: "건축 준비 완료!"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -2341,6 +2341,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::IntroHandDetectTrigger
   scanDuration: 3
+  rewindOnHandLost: 1
+  rewindSpeedMultiplier: 1
   resetOnHandLost: 1
   mouseFallback: 1
   onScanStart:
@@ -2377,8 +2379,8 @@ MonoBehaviour:
   guideText: {fileID: 1094757656254430401}
   completeText: {fileID: 8200009404735015374}
   fadePanel: {fileID: 2116737358662813843}
-  scanningMessage: Scanning...
-  completeMessage: Complete!
+  scanningMessage: "재료 찾는중"
+  completeMessage: "건축 준비 완료!"
   dropHeight: 100
   dropDuration: 0.45
   landBounce: 0

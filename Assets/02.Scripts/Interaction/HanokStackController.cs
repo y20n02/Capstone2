@@ -8,8 +8,13 @@ using TMPro;
 /// IntroHandDetectTrigger.Progress(0~1)를 읽어, 6개 라인 드로잉 레이어
 /// (바닥→기둥만→기둥→벽→지붕→소나무)를 단계별 팝인으로 쌓아 한옥을 완성한다.
 ///
+/// 진행도가 (i+1)/N 을 넘으면 레이어 i가 위에서 떨어져 쌓이고(정방향),
+/// 진행도가 그 아래로 내려가면 레이어 i가 위로 올라가 사라진다(역재생).
+/// 즉 IntroHandDetectTrigger가 손을 떼며 진행도를 되감으면 한옥이 거꾸로 해체되고,
+/// 다시 손을 올리면 그 지점부터 이어서 쌓인다.
+///
 /// 레이어 6장은 같은 viewBox(preserveViewport)를 공유하므로 동일한 RectTransform에
-/// 겹쳐두면 픽셀 단위로 정렬된다. 진행도가 (i+1)/N 을 넘을 때 레이어 i가 등장한다.
+/// 겹쳐두면 픽셀 단위로 정렬된다.
 /// </summary>
 public class HanokStackController : MonoBehaviour
 {
@@ -24,17 +29,19 @@ public class HanokStackController : MonoBehaviour
     public GameObject       idleScreen;    // 대기 화면 (intro_bg)
     public GameObject       stackRoot;      // 6개 레이어를 담는 루트
     public TextMeshProUGUI  guideText;
-    public TextMeshProUGUI  completeText;   // "Complete!" 완료 텍스트
+    public TextMeshProUGUI  completeText;   // 완료 텍스트
     public Image            fadePanel;      // 전환 페이드 패널
 
-    [Header("메시지")]
-    public string scanningMessage = "Scanning...";
-    public string completeMessage = "Complete!";
+    [Header("메시지 (인스펙터에서 바로 수정 가능)")]
+    [Tooltip("스캔(건축) 진행 중 Guide_Text 에 표시될 문구")]
+    public string scanningMessage = "재료 찾는중";
+    [Tooltip("건축 완료 시 CompleteText 에 표시될 문구")]
+    public string completeMessage = "건축 준비 완료!";
 
     [Header("레이어 낙하 연출 (위→아래 적층)")]
-    [Tooltip("레이어가 떨어지기 시작하는 높이 (px, 최종 위치보다 위쪽)")]
+    [Tooltip("레이어가 떨어지기 시작하는 높이 (px, 최종 위치보다 위쪽). 역재생 시에는 이 높이만큼 위로 올라가며 사라진다.")]
     public float dropHeight   = 140f;
-    [Tooltip("낙하 시간 (초)")]
+    [Tooltip("낙하 시간 (초). 역재생(올라가며 사라짐)도 같은 시간을 쓴다.")]
     public float dropDuration = 0.45f;
     [Tooltip("착지 시 반동 — 아래로 살짝 눌렸다 복귀하는 크기 (px). 0이면 반동 없음 (그냥 내려옴)")]
     public float landBounce   = 0f;
@@ -54,6 +61,7 @@ public class HanokStackController : MonoBehaviour
     private Coroutine _transitionRoutine;
     private float _progressOffset = 0f;
     private Vector3 _stackRootBaseScale = Vector3.one;   // 씬에서 키워둔 stackRoot 스케일 (완성 펀치가 이 값 기준으로 동작)
+    private Coroutine[] _layerAnim;                      // 레이어별 진행 중인 낙하/역낙하 코루틴 (정·역 토글 충돌 방지)
 
     int LayerCount => layers != null ? layers.Length : 0;
 
@@ -63,6 +71,7 @@ public class HanokStackController : MonoBehaviour
     // ─────────────────────────────────────────────────────
     void Awake()
     {
+        _layerAnim = new Coroutine[LayerCount];
         HideAllLayers();
         if (completeText != null) SetAlpha(completeText, 0f);
         // 씬에서 설정한 stackRoot 크기 기억 — 완성 펀치가 1.0으로 되돌리지 않고 이 크기를 유지하도록.
@@ -75,7 +84,7 @@ public class HanokStackController : MonoBehaviour
 
         if (handTrigger != null)
         {
-            // 완료 연출(CompleteSequence)이 'Complete!' 표시 후 직접 AdvancePhase 하므로,
+            // 완료 연출(CompleteSequence)이 완료 텍스트 표시 후 직접 AdvancePhase 하므로,
             // 트리거가 스캔 완료 즉시 페이즈를 넘기지 않도록 끈다 (완료 UI 건너뛰는 문제 방지).
             handTrigger.autoAdvanceOnComplete = false;
             handTrigger.onScanStart.AddListener(OnScanStart);
@@ -166,33 +175,66 @@ public class HanokStackController : MonoBehaviour
         if (guideText != null) guideText.text = msg;
     }
 
-    // ── 레이어 업데이트 ────────────────────────────────────
+    // ── 레이어 업데이트 (정방향 쌓기 / 역재생 해제 모두 처리) ──
     void UpdateLayers(float progress)
     {
         int nowRevealed = 0;
         for (int i = 0; i < LayerCount; i++)
             if (progress >= LayerThreshold(i)) nowRevealed = i + 1;
 
-        // 새로 등장한 레이어 팝인
-        for (int i = _revealedCount; i < nowRevealed; i++)
-            RevealLayer(i);
-
-        _revealedCount = nowRevealed;
+        // 진행도 상승(정방향): 새 레이어가 위에서 떨어져 쌓인다.
+        while (_revealedCount < nowRevealed)
+        {
+            RevealLayer(_revealedCount);
+            _revealedCount++;
+        }
+        // 진행도 하락(역재생): 가장 최근에 쌓인 레이어부터 거꾸로 빠진다.
+        while (_revealedCount > nowRevealed)
+        {
+            _revealedCount--;
+            HideLayer(_revealedCount);
+        }
     }
 
     void RevealLayer(int i)
     {
         if (i < 0 || i >= LayerCount || layers[i] == null) return;
+        StopLayerAnim(i);
+        bool wasActive = layers[i].gameObject.activeSelf;
         layers[i].gameObject.SetActive(true);
         SetGraphicAlpha(layers[i], 1f);
-        StartCoroutine(DropIn(layers[i].rectTransform));
+        // 새로 등장하는 레이어는 화면 위에서 시작. 역재생 중이던 레이어면 현재 위치에서 이어서 내려온다.
+        if (!wasActive)
+            layers[i].rectTransform.anchoredPosition = Vector2.up * dropHeight;
+        _layerAnim[i] = StartCoroutine(MoveLayer(i, Vector2.zero, true));
+    }
+
+    // 역재생 — 레이어가 위로 다시 올라가 사라진다 (정방향 낙하의 반대).
+    void HideLayer(int i)
+    {
+        if (i < 0 || i >= LayerCount || layers[i] == null) return;
+        if (!layers[i].gameObject.activeSelf) return;
+        StopLayerAnim(i);
+        _layerAnim[i] = StartCoroutine(MoveLayer(i, Vector2.up * dropHeight, false));
+    }
+
+    void StopLayerAnim(int i)
+    {
+        if (_layerAnim == null || i < 0 || i >= _layerAnim.Length) return;
+        if (_layerAnim[i] != null)
+        {
+            StopCoroutine(_layerAnim[i]);
+            _layerAnim[i] = null;
+        }
     }
 
     void HideAllLayers()
     {
         if (layers == null) return;
-        foreach (var img in layers)
+        for (int i = 0; i < layers.Length; i++)
         {
+            StopLayerAnim(i);
+            var img = layers[i];
             if (img == null) continue;
             img.transform.localScale = Vector3.one;
             img.rectTransform.anchoredPosition = Vector2.zero;
@@ -221,7 +263,7 @@ public class HanokStackController : MonoBehaviour
             yield return StartCoroutine(ScaleTo(stackRoot.transform, _stackRootBaseScale, 0.15f));
         }
 
-        // "Complete!" 페이드인
+        // 완료 문구 페이드인
         if (completeText != null)
         {
             completeText.text = completeMessage;
@@ -242,35 +284,49 @@ public class HanokStackController : MonoBehaviour
     }
 
     // ── 코루틴 애니메이션 ─────────────────────────────────
-    // 위에서 아래로 떨어져 제자리(중앙)에 안착 → 적층 연출
-    IEnumerator DropIn(RectTransform rt)
+    // 레이어를 현재 위치에서 target 으로 이동.
+    //   reveal=true  → 정방향(쌓기): 안착 후 반동, 활성 유지.
+    //   reveal=false → 역재생(해제): 위로 올라간 뒤 비활성화하고 제자리로 리셋.
+    // 항상 현재 위치에서 시작하므로 정·역 토글을 반복해도 끊김 없이 이어진다.
+    IEnumerator MoveLayer(int i, Vector2 target, bool reveal)
     {
-        Vector2 rest  = Vector2.zero;
-        Vector2 start = rest + Vector2.up * dropHeight;
-        rt.anchoredPosition = start;
+        RectTransform rt = layers[i].rectTransform;
+        Vector2 start = rt.anchoredPosition;
 
         float t = 0f;
         while (t < dropDuration)
         {
             t += Time.deltaTime;
-            float r = Mathf.Clamp01(t / dropDuration);   // 선형 — 일정한 속도로 그냥 내려옴 (튕김 없음)
-            rt.anchoredPosition = Vector2.LerpUnclamped(start, rest, r);
+            float r = Mathf.Clamp01(t / dropDuration);   // 선형 — 일정한 속도
+            rt.anchoredPosition = Vector2.LerpUnclamped(start, target, r);
             yield return null;
         }
+        rt.anchoredPosition = target;
 
-        // 착지 반동 (아래로 살짝 눌렸다 복귀)
-        if (landBounce > 0f)
+        if (reveal)
         {
-            float bd = 0.14f, tt = 0f;
-            while (tt < bd)
+            // 착지 반동 (아래로 살짝 눌렸다 복귀)
+            if (landBounce > 0f)
             {
-                tt += Time.deltaTime;
-                float b = Mathf.Sin(tt / bd * Mathf.PI) * landBounce;
-                rt.anchoredPosition = rest + Vector2.down * b;
-                yield return null;
+                float bd = 0.14f, tt = 0f;
+                while (tt < bd)
+                {
+                    tt += Time.deltaTime;
+                    float b = Mathf.Sin(tt / bd * Mathf.PI) * landBounce;
+                    rt.anchoredPosition = target + Vector2.down * b;
+                    yield return null;
+                }
+                rt.anchoredPosition = target;
             }
         }
-        rt.anchoredPosition = rest;
+        else
+        {
+            // 역재생 종료 — 숨기고 다음 등장을 위해 제자리로 되돌린다.
+            layers[i].gameObject.SetActive(false);
+            rt.anchoredPosition = Vector2.zero;
+        }
+
+        _layerAnim[i] = null;
     }
 
     IEnumerator ScaleTo(Transform tr, Vector3 target, float dur)

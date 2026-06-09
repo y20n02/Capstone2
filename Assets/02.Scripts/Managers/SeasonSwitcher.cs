@@ -78,6 +78,12 @@ public class SeasonSwitcher : MonoBehaviour
     [Tooltip("그림 스냅 시 다른 계절 그림들을 페이드아웃으로 숨긴다.")]
     public bool hideOtherPaintingsOnSnap = true;
 
+    [Header("plane 교체 (nothing→계절, reveal 마지막)")]
+    [Tooltip("항상 켜져있는 nothing 그룹의 루트 Transform. reveal 마지막에 이 안의 plane_*를 끄고 계절 것으로 교체한다. 비워두면 교체 안 함.")]
+    public Transform nothingRoot;
+    [Tooltip("교체할 plane 자식 이름들. nothing 그룹과 각 계절 그룹에 공통으로 있는 자식 이름.")]
+    public string[] swapPlaneNames = new string[] { "plane_tree", "plane_mountain", "plane_sky" };
+
     [Header("창틀 프레임 (WindowFrame)")]
     [Tooltip("그림 맞추는 창틀 UI(WindowFrame)의 CanvasGroup. 그림 4개와 함께 페이드인, 그림 스냅 시 함께 페이드아웃. 비워두면 미사용.")]
     public CanvasGroup windowFrame;
@@ -357,8 +363,11 @@ public class SeasonSwitcher : MonoBehaviour
         var entry = FindEntry(season);
         if (revealController != null && entry != null && entry.revealTargets != null && entry.revealTargets.Length > 0)
         {
-            revealController.PlayRevealSequence(entry.painting, entry.revealTargets);
-            if (logTransitions) Debug.Log($"[SeasonSwitcher] {season} reveal 연출 시작 (대상 {entry.revealTargets.Length}개)");
+            // 마지막에 교체할 plane: nothing 것은 끄고, 이 계절 것은 페이드인
+            var seasonPlanes = CollectPlanes(entry.groupObjects, swapPlaneNames);
+            var nothingPlanes = CollectPlanes(nothingRoot, swapPlaneNames);
+            revealController.PlayRevealSequence(entry.painting, entry.revealTargets, nothingPlanes, seasonPlanes);
+            if (logTransitions) Debug.Log($"[SeasonSwitcher] {season} reveal 연출 시작 (대상 {entry.revealTargets.Length}개, plane 교체 계절 {(seasonPlanes != null ? seasonPlanes.Length : 0)}/nothing {(nothingPlanes != null ? nothingPlanes.Length : 0)})");
         }
         else
         {
@@ -385,6 +394,36 @@ public class SeasonSwitcher : MonoBehaviour
         if (entries == null) return null;
         foreach (var e in entries) if (e != null && e.season == s) return e;
         return null;
+    }
+
+    /// <summary>그룹 루트들 아래에서 지정한 이름의 plane 자식들을 모은다 (reveal 마지막 교체용).</summary>
+    GameObject[] CollectPlanes(GameObject[] groupRoots, string[] names)
+    {
+        if (groupRoots == null || names == null || names.Length == 0) return null;
+        var list = new List<GameObject>();
+        foreach (var root in groupRoots)
+        {
+            if (root == null) continue;
+            foreach (var n in names)
+            {
+                var t = root.transform.Find(n);
+                if (t != null && !list.Contains(t.gameObject)) list.Add(t.gameObject);
+            }
+        }
+        return list.ToArray();
+    }
+
+    /// <summary>한 루트 Transform 아래에서 지정한 이름의 plane 자식들을 모은다 (nothing 그룹용).</summary>
+    GameObject[] CollectPlanes(Transform root, string[] names)
+    {
+        if (root == null || names == null || names.Length == 0) return null;
+        var list = new List<GameObject>();
+        foreach (var n in names)
+        {
+            var t = root.Find(n);
+            if (t != null) list.Add(t.gameObject);
+        }
+        return list.ToArray();
     }
 
     /// <summary>선택 계절 외 그림들을 페이드아웃.</summary>

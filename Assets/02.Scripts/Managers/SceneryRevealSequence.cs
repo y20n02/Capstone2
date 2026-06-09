@@ -61,6 +61,16 @@ public class SceneryRevealSequence : MonoBehaviour
     [Tooltip("true면 OnEnable에서 sceneryObjects 전부 SetActive(false). 페이즈 단독 실행 편의용.")]
     public bool autoDeactivateOnEnable = true;
 
+    [Header("마지막 plane 교체 (nothing→계절)")]
+    [Tooltip("풍경 reveal이 끝난 뒤 끌 plane 오브젝트들 (nothing의 plane_tree/mountain/sky). 런타임 주입.")]
+    public GameObject[] planeSwapOut;
+    [Tooltip("풍경 reveal이 끝난 뒤 페이드인할 plane 오브젝트들 (계절의 plane_tree/mountain/sky). 런타임 주입.")]
+    public GameObject[] planeSwapIn;
+    [Tooltip("풍경 reveal 완료 후 plane 교체를 시작하기까지의 지연 (초).")]
+    public float planeSwapDelay = 0.15f;
+    [Tooltip("true: 계절 plane이 다 떠오른 뒤 nothing plane을 끔(겹침 허용, 빈틈 없음). false: 교체 시작과 동시에 nothing plane을 끔.")]
+    public bool hideOldPlanesAfterFade = true;
+
     [Header("이벤트")]
     public UnityEvent onRevealStarted;
     public UnityEvent onAllRevealed;
@@ -134,42 +144,49 @@ public class SceneryRevealSequence : MonoBehaviour
         // 마지막 페이드까지 완료 대기
         yield return new WaitForSeconds(fadeDuration + 0.05f);
 
+        // 풍경 등장이 끝나면 plane_tree/mountain/sky를 nothing→계절 것으로 교체
+        yield return StartCoroutine(PlaneSwapRoutine());
+
         _isRevealing = false;
         onAllRevealed?.Invoke();
         _revealRoutine = null;
     }
 
-    IEnumerator RevealOne(GameObject go)
+    IEnumerator RevealOne(GameObject go, bool allowScalePop = true, bool spawnParticle = true)
     {
         // 빛 파티클: prefab 있으면 사용, 없으면 자동 생성
-        if (lightParticlePrefab != null)
+        if (spawnParticle)
         {
-            var fx = Instantiate(lightParticlePrefab, go.transform.position, Quaternion.identity);
-            if (particleLifetime > 0f)
-                Destroy(fx, particleLifetime);
-        }
-        else
-        {
-            // ParticleSystem 기반 햇살 burst
-            ParticleEffects.CreateBurst(go.transform.position, new ParticleEffects.BurstParams
+            if (lightParticlePrefab != null)
             {
-                name = "SceneryLightBurst",
-                count = 24,
-                duration = 0.15f,
-                particleLifetime = particleLifetime > 0 ? particleLifetime : 1.8f,
-                speedMin = 1.0f, speedMax = 2.5f,
-                sizeMin = 0.06f, sizeMax = 0.18f,
-                shapeRadius = 0.08f,
-                gravity = -0.2f, // 위로 떠오름
-                color = new Color(1.9f, 1.5f, 0.8f, 1f), // HDR 햇살
-                shape = ParticleSystemShapeType.Sphere,
-                useTrail = false
-            });
+                var fx = Instantiate(lightParticlePrefab, go.transform.position, Quaternion.identity);
+                if (particleLifetime > 0f)
+                    Destroy(fx, particleLifetime);
+            }
+            else
+            {
+                // ParticleSystem 기반 햇살 burst
+                ParticleEffects.CreateBurst(go.transform.position, new ParticleEffects.BurstParams
+                {
+                    name = "SceneryLightBurst",
+                    count = 24,
+                    duration = 0.15f,
+                    particleLifetime = particleLifetime > 0 ? particleLifetime : 1.8f,
+                    speedMin = 1.0f, speedMax = 2.5f,
+                    sizeMin = 0.06f, sizeMax = 0.18f,
+                    shapeRadius = 0.08f,
+                    gravity = -0.2f, // 위로 떠오름
+                    color = new Color(1.9f, 1.5f, 0.8f, 1f), // HDR 햇살
+                    shape = ParticleSystemShapeType.Sphere,
+                    useTrail = false
+                });
+            }
         }
 
         // 원래 스케일 백업
         Vector3 originalScale = go.transform.localScale;
-        if (useScalePop)
+        bool doPop = useScalePop && allowScalePop;
+        if (doPop)
             go.transform.localScale = originalScale * popStartScale;
 
         // 활성화 + transparent 머티리얼로 교체
@@ -187,7 +204,7 @@ public class SceneryRevealSequence : MonoBehaviour
             float easedFade = 1f - Mathf.Pow(1f - t, 4f); // EaseOutQuart
             SetRenderersAlpha(renderers, mpb, easedFade);
 
-            if (useScalePop)
+            if (doPop)
             {
                 // EaseOutBack: 살짝 오버슈트 후 안정
                 float easedScale = EaseOutBack(t);
@@ -197,11 +214,57 @@ public class SceneryRevealSequence : MonoBehaviour
             yield return null;
         }
         SetRenderersAlpha(renderers, mpb, 1f);
-        if (useScalePop) go.transform.localScale = originalScale;
+        if (doPop) go.transform.localScale = originalScale;
 
         // 원본 머티리얼로 복원
         RestoreMaterials(renderers);
         DestroyTempMaterials(tempMatsForObject);
+    }
+
+    /// <summary>
+    /// 풍경 reveal 마지막에 교체할 plane을 지정한다.
+    /// swapIn(계절 plane)은 즉시 꺼둬서 reveal이 끝난 뒤 페이드인으로 등장하게 한다.
+    /// </summary>
+    public void SetPlaneSwap(GameObject[] swapOut, GameObject[] swapIn)
+    {
+        planeSwapOut = swapOut;
+        planeSwapIn = swapIn;
+        if (planeSwapIn != null)
+            foreach (var go in planeSwapIn)
+                if (go != null) go.SetActive(false);
+    }
+
+    /// <summary>
+    /// 풍경 등장이 끝난 뒤 plane_tree/mountain/sky를 nothing→계절 것으로 교체한다.
+    /// 계절 plane은 페이드인으로 등장하고(배경 평면이라 scale pop·파티클은 끔),
+    /// nothing plane은 꺼서 자연스럽게 바뀐다.
+    /// </summary>
+    IEnumerator PlaneSwapRoutine()
+    {
+        bool hasIn = planeSwapIn != null && planeSwapIn.Length > 0;
+        bool hasOut = planeSwapOut != null && planeSwapOut.Length > 0;
+        if (!hasIn && !hasOut) yield break;
+
+        if (planeSwapDelay > 0f)
+            yield return new WaitForSeconds(planeSwapDelay);
+
+        // 계절 plane 페이드인 (한꺼번에 교체 — 배경 평면이라 순차 등장/팝/파티클 불필요)
+        if (hasIn)
+            foreach (var go in planeSwapIn)
+                if (go != null) StartCoroutine(RevealOne(go, allowScalePop: false, spawnParticle: false));
+
+        // 교체 시작과 동시에 nothing plane을 끄는 옵션
+        if (hasOut && !hideOldPlanesAfterFade)
+            foreach (var go in planeSwapOut)
+                if (go != null) go.SetActive(false);
+
+        // 계절 plane 페이드 완료 대기
+        yield return new WaitForSeconds(fadeDuration + 0.05f);
+
+        // 페이드가 끝난 뒤 nothing plane을 끔 (빈틈 없는 교체)
+        if (hasOut && hideOldPlanesAfterFade)
+            foreach (var go in planeSwapOut)
+                if (go != null) go.SetActive(false);
     }
 
     // 살짝 오버슈트 후 안정 (1.0 → popOvershoot → 1.0)
