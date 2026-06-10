@@ -139,6 +139,19 @@ public class ScenarioManager : MonoBehaviour
 
     void Update()
     {
+        // 프로그램 처음부터 재시작 (F5 → 첫 빌드 씬을 통째로 재로드해 모든 상태 리셋).
+        // 디버그 키 가드(enableDebugKeys)와 무관하게 항상 작동 — 시연 중 운영자 리셋용.
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null && Keyboard.current.f5Key.wasPressedThisFrame)
+#else
+        if (Input.GetKeyDown(KeyCode.F5))
+#endif
+        {
+            Time.timeScale = 1f;
+            UnityEngine.SceneManagement.SceneManager.LoadScene(0);
+            return;
+        }
+
         if (!enableDebugKeys) return;
 
 #if ENABLE_INPUT_SYSTEM
