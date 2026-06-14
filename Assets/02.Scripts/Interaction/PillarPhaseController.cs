@@ -124,6 +124,10 @@ public class PillarPhaseController : MonoBehaviour
     [Tooltip("기둥이 주초에 꽂힌(스냅 완료) 직후 발화.")]
     public UnityEvent onPillarPlaced;
 
+    [System.Serializable] public class ScaleAdjustEvent : UnityEngine.Events.UnityEvent<int> { }
+    [Tooltip("양손 길이 조절을 새로 잡을 때마다 발화(인자=누적 조절 횟수). 망치 가이드 UI 단계 전환용.")]
+    public ScaleAdjustEvent onScaleAdjusted;
+
     [Header("── 길이 복원 (망치 확정 후) ──")]
     [Tooltip("ON: 양손으로 조절한 기둥 길이를 망치 3타 확정 후 원래(씬에 세팅된) 길이로 은근슬쩍 되돌림. " +
              "보아지 결합이 원래 길이 기준이라 사용. 복원된 길이가 모든 기둥에 적용됨.")]
@@ -166,6 +170,7 @@ public class PillarPhaseController : MonoBehaviour
     private bool  _twoHandTracking;
     private float _twoHandStartDist;
     private float _twoHandStartScaleY;
+    private int   _adjustCount;   // 양손 조절을 새로 잡은 횟수 (망치 가이드 단계 전환용)
 
     // 원래(씬 세팅) 첫 기둥 길이 — 망치 확정 후 복원용 (최초 진입 시 1회 캡처).
     private float _originalFirstScaleY = 1f;
@@ -211,6 +216,7 @@ public class PillarPhaseController : MonoBehaviour
         _placeInputBlockedUntil = 0f;
         _waitingForPlaceRelease = false;
         _hammerHits.Clear();
+        _adjustCount = 0;
         InitPillarPhase();
     }
 
@@ -664,6 +670,8 @@ public class PillarPhaseController : MonoBehaviour
             _twoHandTracking    = true;
             _twoHandStartDist   = dist;
             _twoHandStartScaleY = firstPillar.localScale.y;
+            _adjustCount++;
+            if (onScaleAdjusted != null) onScaleAdjusted.Invoke(_adjustCount);
             return;
         }
 

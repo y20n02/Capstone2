@@ -4,6 +4,7 @@ using Leap;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
+using UnityEngine.VFX;
 
 namespace Hanok.Interaction
 {
@@ -113,6 +114,19 @@ namespace Hanok.Interaction
         [Tooltip("오른쪽(자동) 히트존의 ChangbangHitZone — 충격파 트리거.")]
         public ChangbangHitZone rightHitFX;
 
+        [Header("Hit VFX (VFX Graph)")]
+        [Tooltip("플레이어가 박자 타이밍을 맞춰 성공했을 때만 재생할 VFX (예: PlayerHammer_vfx). 미스 때는 안 나옴.")]
+        public VisualEffect playerHitVfx;
+        [Tooltip("자동 망치가 매 박자 내려칠 때마다 재생할 VFX (예: AutoHammer_vfx). 자동은 항상 정박이라 박자마다 발동.")]
+        public VisualEffect autoBeatVfx;
+
+        [Header("Hit VFX Timing (플레이 중 실시간 조절)")]
+        [Tooltip("자동 VFX 발동 시점(초) = '박자' 기준 보정. 0 = 박자(망치 스윙 시작) 순간. " +
+                 "양수 = 더 늦게, 음수 = 박자보다 '먼저' 발동(VFX가 늦게 보이면 음수로 당겨 맞춤). 플레이 중 인스펙터에서 바로 조절 가능.")]
+        [Range(-1f, 1f)] public float autoVfxOffset = 0f;
+        [Tooltip("플레이어 VFX 발동 시점(초) = '스윙 인식' 기준 보정. 0 = 스윙 인식 순간. 양수 = 더 늦게. (반응형이라 0보다 일찍은 불가.)")]
+        [Range(-1f, 1f)] public float playerVfxOffset = 0f;
+
         [Header("Optional Audio")]
         [Tooltip("박자 직전 재생되는 카운트 사운드 (예: '하나! 둘!'). 클립 끝이 박자 시점과 일치하도록 자동으로 preroll 만큼 앞서 재생.")]
         public AudioSource beatTickSound;
@@ -170,6 +184,9 @@ namespace Hanok.Interaction
         [Header("Debug")]
         public bool logTransitions = true;
         public bool startPausedUntilHandSeen = true;
+        [Tooltip("ON이면 T 키로 플레이어 망치질을 시뮬레이션(립모션 없이 타이밍 테스트). " +
+                 "손이 없어 페이즈가 멈춰있으면 첫 T가 페이즈를 시작시키고, 이후 T는 박자에 맞춰 망치질.")]
+        public bool debugTestKeyT = true;
 
         // ── Runtime ─────────────────────────────────────────────
         private float _nextAutoHitTime;
@@ -189,6 +206,7 @@ namespace Hanok.Interaction
         private Coroutine _introRoutine;
         private bool _introDone;
         private bool _tickPlayedThisBeat;
+        private bool _autoVfxFired;   // 이번 박자에 자동 VFX를 이미 발동했는지 (예측 발동 중복 방지)
         private float _lastSwingTime = -999f;
         private Quaternion _autoHammerMeshOriginalRot;
         private Quaternion _userHammerMeshOriginalRot;
@@ -233,6 +251,7 @@ namespace Hanok.Interaction
             _currentWobble = 0f;
             _hammerCommittedThisBeat = false;
             _tickPlayedThisBeat = false;
+            _autoVfxFired = false;
             _lastSwingTime = -999f;
 
             // 박자 간격을 클립 길이 + 휴식시간으로 자동 보정 (사용자 설정값이 더 크면 보존)
@@ -271,6 +290,10 @@ namespace Hanok.Interaction
             SetSplitViewActive(!useIntroCountdown);
             SetVisualsActive(true);
             SetLabel("");
+
+            // VFX는 트리거(성공/박자) 때만 재생 — 진입 시 정지 상태로
+            if (playerHitVfx != null) playerHitVfx.Stop();
+            if (autoBeatVfx != null) autoBeatVfx.Stop();
         }
 
         private void OnDisable()
@@ -561,6 +584,17 @@ namespace Hanok.Interaction
         {
             if (_completed) return;
 
+            // T 키 디버그 — 립모션 없이 플레이어 망치질 시뮬 (early-return 게이트보다 먼저 검사)
+            if (debugTestKeyT)
+            {
+#if ENABLE_INPUT_SYSTEM
+                bool tDown = UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.tKey.wasPressedThisFrame;
+#else
+                bool tDown = Input.GetKeyDown(KeyCode.T);
+#endif
+                if (tDown) DebugTriggerUserSwing();
+            }
+
             // 손이 한 번이라도 잡혀야 시작 (페이즈 진입 직후 손 없으면 박자 안 시작)
             if (startPausedUntilHandSeen && !_started)
             {
@@ -590,6 +624,13 @@ namespace Hanok.Interaction
         private void UpdateAutoHammerSchedule()
         {
             float now = Time.time;
+
+            // 자동 VFX 발동 — '박자' + autoVfxOffset 시점. offset<=0이면 박자 전/정각에 미리(예측) 발동.
+            if (autoBeatVfx != null && autoVfxOffset <= 0f && !_autoVfxFired && now >= _nextAutoHitTime + autoVfxOffset)
+            {
+                StartCoroutine(FireVfxBurst(autoBeatVfx, 0f));
+                _autoVfxFired = true;
+            }
 
             // cue 표시: 박자 직전 leadCueTime 동안 ON
             bool inCueWindow = (now >= _nextAutoHitTime - leadCueTime) && (now < _nextAutoHitTime);
@@ -623,6 +664,8 @@ namespace Hanok.Interaction
                 }
                 if (autoStrikeSound != null) autoStrikeSound.Play();
                 if (rightHitFX != null) rightHitFX.PlayImpact(ChangbangHitZone.ImpactKind.Auto);
+                _autoVfxFired = false;   // 다음 박자 예측 발동 허용
+                if (autoBeatVfx != null && autoVfxOffset > 0f) StartCoroutine(FireVfxBurst(autoBeatVfx, autoVfxOffset)); // 양수면 박자 뒤 발동
 
                 // 사용자가 아무 시도도 안 했으면 silent 통과 (빨간 미스 FX 안 띄움).
 
@@ -704,16 +747,42 @@ namespace Hanok.Interaction
                     Debug.Log($"[ChangbangController] 🖐 edge ignored (cooldown {(Time.time - _lastSwingTime):F2}s < {swingCooldown:F2}s)");
                     return;
                 }
-                _lastSwingTime = Time.time;
-                _hammerCommittedThisBeat = true;
                 Debug.Log($"[ChangbangController] 🖐 user EDGE detected @{Time.time:F3} (palmVel.y={user.PalmVelocity.y:F2})");
-                if (userHammerVisual != null)
-                {
-                    if (_userHammerRoutine != null) StopCoroutine(_userHammerRoutine);
-                    _userHammerRoutine = StartCoroutine(HammerSwingRoutine(userHammerVisual, _userHammerStartLocalPos, _userHammerStartLocalRot));
-                }
-                EvaluateUserHit(Time.time);
+                DoUserSwing();
             }
+        }
+
+        /// <summary>플레이어 망치질 1회 실행 — 망치 비주얼 스윙 + 타이밍 판정(성공/미스). 실제 스윙/디버그 키 공용.</summary>
+        private void DoUserSwing()
+        {
+            _lastSwingTime = Time.time;
+            _hammerCommittedThisBeat = true;
+            if (userHammerVisual != null)
+            {
+                if (_userHammerRoutine != null) StopCoroutine(_userHammerRoutine);
+                _userHammerRoutine = StartCoroutine(HammerSwingRoutine(userHammerVisual, _userHammerStartLocalPos, _userHammerStartLocalRot));
+            }
+            EvaluateUserHit(Time.time);
+        }
+
+        /// <summary>T 키 디버그: 립모션 없이 플레이어 망치질 시뮬. 페이즈가 멈춰있으면 먼저 시작시킴.</summary>
+        private void DebugTriggerUserSwing()
+        {
+            if (_completed) return;
+
+            // 손 없이 멈춰있던 경우 — 첫 T로 페이즈 시작
+            if (startPausedUntilHandSeen && !_started)
+            {
+                _started = true;
+                _nextAutoHitTime = Time.time + warmupDelay + beatInterval;
+                Debug.Log("[ChangbangController] (DEBUG-T) 페이즈 시작 (손 없이)");
+                return;
+            }
+            if (useIntroCountdown && !_introDone) { Debug.Log("[ChangbangController] (DEBUG-T) 인트로 중 — 잠시 후 다시"); return; }
+            if (_hammerCommittedThisBeat) { Debug.Log("[ChangbangController] (DEBUG-T) 이번 박자 이미 침"); return; }
+
+            Debug.Log("[ChangbangController] (DEBUG-T) 플레이어 망치질 시뮬");
+            DoUserSwing();
         }
 
         private IEnumerator HammerSwingRoutine(Transform pivot, Vector3 raisedPos, Quaternion raisedRotBase)
@@ -803,6 +872,7 @@ namespace Hanok.Interaction
 
             StartCoroutine(InsertChangbangStep());
             if (leftHitFX != null) leftHitFX.PlayImpact(ChangbangHitZone.ImpactKind.Success);
+            if (playerHitVfx != null) StartCoroutine(FireVfxBurst(playerHitVfx, Mathf.Max(0f, playerVfxOffset)));
             onSuccessHit?.Invoke();
 
             if (_successCount >= requiredSuccessCount && !_completed)
@@ -933,6 +1003,15 @@ namespace Hanok.Interaction
         {
             // wobble 카운터만 감쇠 (회전 적용 안함 — Group63 pivot이 멀어서 회전이 큰 변위 일으키는 문제 회피).
             _currentWobble = Mathf.Lerp(_currentWobble, 0f, wobbleRecoverSpeed * Time.deltaTime);
+        }
+
+        // ── Hit VFX 타이밍 ───────────────────────────────────────
+        /// <summary>delay 뒤 VFX 버스트 1회 발동 (단발 버스트 그래프). SendEvent("OnPlay")로 명시 트리거.</summary>
+        private IEnumerator FireVfxBurst(VisualEffect vfx, float delay)
+        {
+            if (vfx == null) yield break;
+            if (delay > 0f) yield return new WaitForSeconds(delay);
+            if (vfx != null) vfx.SendEvent("OnPlay");
         }
 
         // ── Cue UI ───────────────────────────────────────────────
