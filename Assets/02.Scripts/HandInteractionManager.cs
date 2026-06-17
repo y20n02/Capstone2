@@ -57,6 +57,14 @@ public class HandInteractionManager : MonoBehaviour
 
     void Update()
     {
+        if (GuideInputGate.IsLocked)
+        {
+            Release();
+            _wasPinching = false;
+            _twoHandTracking = false;
+            return;
+        }
+
         if (leapProvider == null) return;
 
         Frame frame = leapProvider.CurrentFrame;

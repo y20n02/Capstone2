@@ -63,18 +63,18 @@ public class LeapHandMarker : MonoBehaviour
 
     void LateUpdate()
     {
+        HideMarkers();
+        if (GuideInputGate.IsLocked) return;
         if (leapProvider == null) return;
 
         // 손 숨김 구간(페이즈 인트로 타이틀/카메라 전환 등)에는 마커도 숨긴다.
         if (_handHide != null && _handHide.HandsCurrentlyHidden)
         {
-            HideAllMarkers();
             return;
         }
 
         var frame = leapProvider.CurrentFrame;
-
-        HideAllMarkers();
+        if (frame == null || frame.Hands == null) return;
 
         foreach (var hand in frame.Hands)
         {
@@ -94,11 +94,15 @@ public class LeapHandMarker : MonoBehaviour
         }
     }
 
-    void HideAllMarkers()
+    void HideMarkers()
     {
-        _leftPalm.SetActive(false);
-        _rightPalm.SetActive(false);
-        for (int i = 0; i < 5; i++) { _leftTips[i].SetActive(false); _rightTips[i].SetActive(false); }
+        if (_leftPalm != null) _leftPalm.SetActive(false);
+        if (_rightPalm != null) _rightPalm.SetActive(false);
+        for (int i = 0; i < 5; i++)
+        {
+            if (_leftTips[i] != null) _leftTips[i].SetActive(false);
+            if (_rightTips[i] != null) _rightTips[i].SetActive(false);
+        }
     }
 
     void UpdateMarkerColor(GameObject go, Color c)

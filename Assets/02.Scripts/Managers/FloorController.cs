@@ -272,6 +272,16 @@ public class FloorController : MonoBehaviour
     {
         if (leapProvider == null || floorAnchor == null) return;
         if (CurrentStep == Step.Done || CurrentStep == Step.ChusokPlacement) return;
+        if (GuideInputGate.IsLocked)
+        {
+            _inYGesture = false;
+            _yGestureType = YGestureType.None;
+            _inXZGesture = false;
+            _xzGestureType = XZGestureType.None;
+            _wasHammerDown = false;
+            _hammerHitTimes.Clear();
+            return;
+        }
 
         Frame frame = leapProvider.CurrentFrame;
         Hand left = null, right = null;

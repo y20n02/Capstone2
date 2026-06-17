@@ -261,6 +261,8 @@ public class PaintingFrame : MonoBehaviour
 
     void Update()
     {
+        if (GuideInputGate.IsLocked) return;
+
         // 손 입력 소스가 비활성화됐으면 (사용자가 MouseHandInput 컴포넌트 끄는 등) 재검색
         if (_handInput == null || !_handInput.IsActive)
             ResolveHandInputSource();

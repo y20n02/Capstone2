@@ -260,6 +260,8 @@ namespace Hanok.Interaction
 
         void LateUpdate()
         {
+            if (GuideInputGate.IsLocked) return;
+
             switch (_state)
             {
                 case BeamState.Idle:           TickIdle();          break;
@@ -540,6 +542,9 @@ namespace Hanok.Interaction
 
         private HandSample SampleHand(bool wantLeft)
         {
+            if (GuideInputGate.IsLocked)
+                return new HandSample { valid = false };
+
             // 1) 립모션
             if (leapProvider != null)
             {

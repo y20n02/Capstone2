@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.Events;
 using Leap;
 
@@ -32,6 +32,8 @@ public class HammerStrikeDetector : MonoBehaviour
 
     void Update()
     {
+        if (GuideInputGate.IsLocked) return;
+
         if (_cooldownTimer > 0f)
         {
             _cooldownTimer -= Time.deltaTime;
