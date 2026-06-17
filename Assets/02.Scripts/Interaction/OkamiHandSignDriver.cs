@@ -115,6 +115,17 @@ namespace Hanok.Interaction
         void Update()
         {
             if (Input.GetKeyDown(clearKey)) ClearAll();
+            if (GuideInputGate.IsLocked)
+            {
+                _stroke = false;
+                _cur = null;
+                _hasLast = false;
+                _latched = false;
+                _leapHandNow = false;
+                if (brushAnimator != null) brushAnimator.SetBool("isDrawing", false);
+                return;
+            }
+
             var cam = viewCamera != null ? viewCamera : UnityEngine.Camera.main;
             if (cam == null) return;
             if (_src == null) ResolveSource();
@@ -212,6 +223,7 @@ namespace Hanok.Interaction
         {
             world = default; strength = 0f;
             _leapHandNow = false;
+            if (GuideInputGate.IsLocked) return false;
 
             // 립모션 손 (제스처별 펜다운)
             if (leapProvider != null)

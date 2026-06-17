@@ -89,6 +89,8 @@ public class BracketHammerStartController : MonoBehaviour
 
     private void Update()
     {
+        if (GuideInputGate.IsLocked) return;
+
         if (!_armed || _completed || sequencer == null || leapProvider == null) return;
 
         Frame frame = leapProvider.CurrentFrame;

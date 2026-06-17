@@ -49,6 +49,12 @@ public class LeapHandSwipeDetector : MonoBehaviour
 
     private void Update()
     {
+        if (GuideInputGate.IsLocked)
+        {
+            ResetSwipe();
+            return;
+        }
+
         if (Time.time - _lastTriggerTime < cooldown) return;
         if (leapProvider == null) return;
         Frame frame = leapProvider.CurrentFrame;

@@ -95,10 +95,16 @@ namespace Hanok.UI
                 // 카메라 전환(Cinemachine 블렌드) 끝날 때까지 대기 — PhaseUI_Canvas가 ScreenSpace-Camera라
                 // 블렌드 도중 인트로 카드를 띄우면 카드가 카메라를 따라 회전하며 깜빡임(특히 차경처럼 긴 전환).
                 yield return WaitForCameraSettle();
-                introPanel.Show(entry.title, entry.body, entry.introSprite);
+                introPanel.Show(entry.title, entry.body, entry.introSprite, entry.introSpriteScale);
 
                 float introTotal = introPanel.fadeInDuration + introPanel.holdDuration + introPanel.fadeOutDuration;
                 yield return new WaitForSeconds(introTotal);
+            }
+            else
+            {
+                yield return WaitForCameraSettle();
+                if (entry.phase == ScenarioManager.ScenarioPhase.Roof)
+                    yield return new WaitForSeconds(1.4f);
             }
 
             // 1.5) 인트로 후 후속 UI 노출 (예: 목재 선택 캔버스 페이드인)
@@ -125,10 +131,12 @@ namespace Hanok.UI
         /// <summary>카메라 전환(Cinemachine 블렌드)이 끝날 때까지 대기. 블렌드가 없으면 즉시 반환.</summary>
         private IEnumerator WaitForCameraSettle()
         {
+            yield return null;
             var brain = UnityEngine.Object.FindAnyObjectByType<Unity.Cinemachine.CinemachineBrain>();
             if (brain == null) yield break;
             float guard = 0f;
             while (brain.IsBlending && guard < 3f) { guard += Time.deltaTime; yield return null; }
+            yield return null;
         }
 
         private PostIntroReveal FindReveal(ScenarioManager.ScenarioPhase phase)

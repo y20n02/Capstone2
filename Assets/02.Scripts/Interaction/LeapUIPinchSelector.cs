@@ -72,6 +72,14 @@ public class LeapUIPinchSelector : MonoBehaviour
 
     private void Update()
     {
+        if (GuideInputGate.IsLocked)
+        {
+            ClearHover();
+            _pressed = false;
+            SetCursorVisible(false);
+            return;
+        }
+
         if (leapProvider == null || raycaster == null || targetCanvas == null)
         {
             SetCursorVisible(false);

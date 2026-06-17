@@ -283,6 +283,13 @@ public class PillarPhaseController : MonoBehaviour
 
     void Update()
     {
+        if (GuideInputGate.IsLocked)
+        {
+            _twoHandTracking = false;
+            _wasPinching = false;
+            return;
+        }
+
         // 와이어 색에 따라 망치 토글 가드 갱신 — 높이 범위 밖이면 toggle 금지.
         if (hammerModeController != null)
             hammerModeController.SetCanToggle(IsHeightValid());

@@ -180,6 +180,13 @@ namespace Hanok.Interaction
 
         private void Update()
         {
+            if (GuideInputGate.IsLocked)
+            {
+                _wasHammerDown = false;
+                _holdTimer = 0f;
+                return;
+            }
+
             if (_phase == Phase.Rotating) UpdateRotation();
             else if (_phase == Phase.HammerMode) UpdateHammerInput();
         }
@@ -257,6 +264,8 @@ namespace Hanok.Interaction
 
         private Hand FindUserHand()
         {
+            if (GuideInputGate.IsLocked) return null;
+
             var frame = leapProvider != null ? leapProvider.CurrentFrame : null;
             if (frame == null || frame.Hands == null) return null;
             Hand best = null;

@@ -45,6 +45,7 @@ namespace Hanok.Interaction
         [Header("안내 버블 CanvasGroup")]
         [Tooltip("기본 안내(ActionButton)의 CanvasGroup.")]
         public CanvasGroup baseActionGroup;
+        public CanvasGroup[] baseExtraGroups;
         [Tooltip("Hammer_wait(\"손을 펴고 기다리면…\")의 CanvasGroup.")]
         public CanvasGroup waitGroup;
         [Tooltip("Hammer_swing(\"망치를 세 번 휘둘러…\")의 CanvasGroup.")]
@@ -62,16 +63,88 @@ namespace Hanok.Interaction
         public float betweenHold = 0.1f;
 
         [Header("Base")]
-        [Tooltip("트리거 전까지 기본 영상이 사라지지 않고 반복되도록 한다(playCount를 크게).")]
+        [Tooltip("Legacy serialized option. MotionDemoVideo.playCount is no longer overridden here.")]
         public bool loopBaseUntilTrigger = true;
+        public bool blockSensorInputDuringCueVideos = true;
 
         [Header("Debug")]
         public bool logTransitions = false;
+#if UNITY_EDITOR
+        public bool editorDebugShortcuts = false;
+        public bool editorDebugRequiresSelection = false;
+#endif
 
         private bool _started;
         private bool _videoEnded;
         private bool _hammerAppeared;
         private bool _swingComplete;
+        private bool _cueInputLockHeld;
+
+#if UNITY_EDITOR
+        private void Update()
+        {
+            if (!Application.isPlaying || !editorDebugShortcuts) return;
+
+            bool startCue = false;
+            bool hammerAppeared = false;
+            bool swingComplete = false;
+#if ENABLE_INPUT_SYSTEM
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard != null)
+            {
+                startCue = keyboard.f6Key.wasPressedThisFrame;
+                hammerAppeared = keyboard.f7Key.wasPressedThisFrame;
+                swingComplete = keyboard.f8Key.wasPressedThisFrame;
+            }
+#else
+            startCue = Input.GetKeyDown(KeyCode.F6);
+            hammerAppeared = Input.GetKeyDown(KeyCode.F7);
+            swingComplete = Input.GetKeyDown(KeyCode.F8);
+#endif
+            if (startCue) DebugStartCue();
+            if (hammerAppeared) DebugHammerAppeared();
+            if (swingComplete) DebugSwingComplete();
+        }
+
+        private bool ShouldHandleEditorDebugShortcut()
+        {
+            var selected = UnityEditor.Selection.activeTransform;
+            if (selected != null)
+            {
+                bool selectedThisCue = selected == transform || selected.IsChildOf(transform) || transform.IsChildOf(selected);
+                if (selectedThisCue) return true;
+            }
+
+            if (!editorDebugRequiresSelection)
+                return floor != null;
+
+            return false;
+        }
+
+        [ContextMenu("Debug/Start hammer cue")]
+        private void DebugStartCue()
+        {
+            if (!ShouldHandleEditorDebugShortcut()) return;
+            if (!Application.isPlaying || _started) return;
+            ResolveRefs();
+            _started = true;
+            StartCoroutine(Sequence());
+        }
+
+        [ContextMenu("Debug/Hammer appeared")]
+        private void DebugHammerAppeared()
+        {
+            if (!Application.isPlaying) return;
+            _hammerAppeared = true;
+        }
+
+        [ContextMenu("Debug/Swing complete")]
+        private void DebugSwingComplete()
+        {
+            if (!Application.isPlaying) return;
+            _swingComplete = true;
+        }
+#endif
 
         private void OnEnable()
         {
@@ -85,7 +158,6 @@ namespace Hanok.Interaction
             if (videoMotion != null)
             {
                 videoMotion.enabled = true;
-                if (loopBaseUntilTrigger) videoMotion.playCount = 1000000;
             }
 
             // 망치 버블은 시작 시 숨김 (base만 보이게)
@@ -127,6 +199,7 @@ namespace Hanok.Interaction
             if (hammerMode != null) hammerMode.onEnterHammerMode.RemoveListener(OnHammerAppear);
             if (videoPlayer != null) videoPlayer.loopPointReached -= OnVideoEnd;
             StopAllCoroutines();
+            ReleaseCueInputLock();
         }
 
         private void ResolveRefs()
@@ -160,7 +233,7 @@ namespace Hanok.Interaction
             if (videoMotion != null) videoMotion.enabled = false;
 
             // 1) base 페이드아웃 (기본 영상 + ActionButton)
-            yield return Fade(new[] { videoGroup, baseActionGroup }, 0f);
+            yield return Fade(BaseGroups(), 0f);
             if (betweenHold > 0f) yield return new WaitForSeconds(betweenHold);
 
             // 2) 망치 소환(기다리기) — Hammer_wait + 소환영상 1회 (망치 등장 시 조기 종료)
@@ -177,8 +250,22 @@ namespace Hanok.Interaction
         }
 
         /// <summary>클립을 1회 재생 — 영상+버블 페이드인 → (재생 종료 또는 extraBreak) → 페이드아웃.</summary>
+        private CanvasGroup[] BaseGroups()
+        {
+            int extraCount = baseExtraGroups != null ? baseExtraGroups.Length : 0;
+            var groups = new CanvasGroup[2 + extraCount];
+            groups[0] = videoGroup;
+            groups[1] = baseActionGroup;
+            for (int i = 0; i < extraCount; i++)
+                groups[2 + i] = baseExtraGroups[i];
+            return groups;
+        }
+
         private IEnumerator PlayClipOnce(VideoClip clip, CanvasGroup bubble, System.Func<bool> extraBreak)
         {
+            if (blockSensorInputDuringCueVideos)
+                AcquireCueInputLock();
+
             _videoEnded = false;
             if (videoPlayer != null)
             {
@@ -189,7 +276,7 @@ namespace Hanok.Interaction
             }
 
             // 영상 + 버블 페이드인
-            yield return Fade(new[] { videoGroup, bubble }, 1f);
+            yield return Fade(StageGroups(bubble), 1f);
 
             // 1회 재생 종료(또는 extraBreak) 대기
             while (!_videoEnded)
@@ -199,8 +286,34 @@ namespace Hanok.Interaction
             }
 
             // 영상 + 버블 페이드아웃
-            yield return Fade(new[] { videoGroup, bubble }, 0f);
+            yield return Fade(StageGroups(bubble), 0f);
             if (videoPlayer != null) videoPlayer.Stop();
+            ReleaseCueInputLock();
+        }
+
+        private void AcquireCueInputLock()
+        {
+            if (_cueInputLockHeld) return;
+            GuideInputGate.PushLock();
+            _cueInputLockHeld = true;
+        }
+
+        private void ReleaseCueInputLock()
+        {
+            if (!_cueInputLockHeld) return;
+            GuideInputGate.PopLock();
+            _cueInputLockHeld = false;
+        }
+
+        private CanvasGroup[] StageGroups(CanvasGroup bubble)
+        {
+            int extraCount = baseExtraGroups != null ? baseExtraGroups.Length : 0;
+            var groups = new CanvasGroup[2 + extraCount];
+            groups[0] = videoGroup;
+            groups[1] = bubble;
+            for (int i = 0; i < extraCount; i++)
+                groups[2 + i] = baseExtraGroups[i];
+            return groups;
         }
 
         private IEnumerator Fade(CanvasGroup[] groups, float target)

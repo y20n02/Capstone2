@@ -15,6 +15,12 @@ public class HandMenuActivator : MonoBehaviour
 
     void Update()
     {
+        if (GuideInputGate.IsLocked)
+        {
+            if (menuPanel != null) menuPanel.SetActive(false);
+            return;
+        }
+
         if (leapProvider == null)
         {
             menuPanel.SetActive(false);

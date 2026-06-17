@@ -1,5 +1,8 @@
 using System.Collections;
+using System.Collections.Generic;
+using Hanok.Interaction;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.Video;
 
 namespace Hanok.UI
@@ -35,10 +38,48 @@ namespace Hanok.UI
         [Tooltip("영상이 N회 재생 후 사라질 때 같이 페이드아웃할 추가 UI (예: 액션버튼 모션설명 버블). 각자 CanvasGroup 필요.")]
         public CanvasGroup[] hideWithVideo;
 
+        [Header("Delayed reveal")]
+        [Tooltip("UI groups that appear after the demo video has become opaque.")]
+        public CanvasGroup[] revealAfterVideoOpaque;
+        [Range(0.5f, 1f)]
+        public float revealOpaqueThreshold = 0.99f;
+        public float revealAfterOpaqueDelay = 0f;
+        public float revealAfterOpaqueFadeDuration = 0.25f;
+
+        [Header("Reveal after hide")]
+        [Tooltip("UI groups that appear after this video and its linked groups have faded out.")]
+        public CanvasGroup[] revealAfterVideoHidden;
+        public float revealAfterHiddenFadeDuration = 0.25f;
+
+        [Header("Reveal at phase start")]
+        [Tooltip("UI groups that appear as soon as this video's active phase begins, before the video delay finishes.")]
+        public CanvasGroup[] revealAtPhaseStart;
+
+        [Header("Input gate")]
+        public bool blockSensorInputWhileVisible = true;
+        public bool showBlackBackdropWhileVisible = true;
+        public CanvasGroup blackBackdrop;
+        [FormerlySerializedAs("hideHeaderChipsWhileVisible")]
+        public bool hideGuideBoxesWhileVisible = true;
+        [Tooltip("Optional floor controller whose Leap input is locked while this guide is looping.")]
+        public FloorScaleController floorInputToGate;
+        public bool gateFloorInputUntilLoopCount = false;
+        [Min(0)] public int inputUnlockAfterCompletedLoops = 2;
+        public bool loopUntilFloorTierChanged = false;
+        [Min(1)] public int hideOnFloorTierAtLeast = 2;
+
         private int _played;
         private bool _running;
         private Coroutine _watch;
         private Coroutine _fade;
+        private Coroutine _delayedReveal;
+        private Coroutine _hiddenReveal;
+        private bool _floorTierSubscribed;
+        private bool _globalInputLockHeld;
+        private bool _blackBackdropHeld;
+        private readonly List<CanvasGroup> _hiddenGuideBoxes = new List<CanvasGroup>();
+        private static CanvasGroup _sharedBlackBackdrop;
+        private static int _sharedBlackBackdropUsers;
 
         private void Reset()
         {
@@ -52,7 +93,7 @@ namespace Hanok.UI
             if (player == null) player = GetComponent<VideoPlayer>();
             if (player != null)
             {
-                player.isLooping = false;   // 카운트를 위해 루프는 스크립트가 직접
+                player.isLooping = false;   // Enabled only while this guide is actively playing.
                 player.playOnAwake = false;
                 player.loopPointReached -= OnClipEnded;
                 player.loopPointReached += OnClipEnded;
@@ -64,12 +105,18 @@ namespace Hanok.UI
         {
             ScenarioManager.OnPhaseChanged -= OnPhaseChanged;
             StopAll();
+            SetDelayedReveal(0f, false);
+            SetHiddenReveal(0f, false);
+            SetPhaseStartReveal(0f, false);
         }
 
         private void OnPhaseChanged(ScenarioManager.ScenarioPhase phase)
         {
             // 어떤 페이즈로 바뀌든 진행 중인 재생/대기는 정리
             StopAll();
+            SetDelayedReveal(0f, false);
+            SetHiddenReveal(0f, false);
+            SetPhaseStartReveal(phase == activePhase ? 1f : 0f, false);
             if (phase == activePhase && autoPlayOnReveal)
                 _watch = StartCoroutine(WaitRevealThenPlay());
             else if (!autoPlayOnReveal)
@@ -86,26 +133,41 @@ namespace Hanok.UI
 
         private IEnumerator WaitRevealThenPlay()
         {
-            SetExtras(1f, true); // 새 사이클 시작: 같이 사라질 UI 다시 보이게 (페이즈 재진입 대비)
-            // 인트로가 끝나고 postIntroReveals가 CanvasGroup alpha를 올릴 때까지 대기
+            SetDelayedReveal(0f, false);
+            SetHiddenReveal(0f, false);
+            SetInputGate(ShouldLockInputAtStart());
+            SetExtras(0f, false);
+
             while (canvasGroup != null && canvasGroup.alpha < revealThreshold)
                 yield return null;
+
+            AcquirePlaybackGuards();
+            SetExtras(1f, true);
+            StartDelayedReveal();
             _watch = null;
             StartPlayback();
         }
 
         private IEnumerator FadeInThenPlay()
         {
-            SetExtras(1f, true);
+            SetDelayedReveal(0f, false);
+            SetHiddenReveal(0f, false);
+            SetInputGate(ShouldLockInputAtStart());
+            AcquirePlaybackGuards();
+            SetExtras(0f, false);
             float t = 0f;
             float start = canvasGroup != null ? canvasGroup.alpha : 1f;
             while (t < fadeInDuration)
             {
                 t += Time.deltaTime;
-                if (canvasGroup != null) canvasGroup.alpha = Mathf.Lerp(start, 1f, fadeInDuration <= 0f ? 1f : t / fadeInDuration);
+                float a = Mathf.Lerp(start, 1f, fadeInDuration <= 0f ? 1f : t / fadeInDuration);
+                if (canvasGroup != null) canvasGroup.alpha = a;
+                SetExtrasAlpha(a);
                 yield return null;
             }
             if (canvasGroup != null) { canvasGroup.alpha = 1f; canvasGroup.interactable = true; canvasGroup.blocksRaycasts = true; }
+            SetExtras(1f, true);
+            StartDelayedReveal();
             _watch = null;
             StartPlayback();
         }
@@ -114,8 +176,16 @@ namespace Hanok.UI
         {
             _played = 0;
             _running = true;
+            AcquirePlaybackGuards();
+            SetInputGate(ShouldLockInputAtStart());
+            if (loopUntilFloorTierChanged)
+                SubscribeFloorTierChanged();
+
             if (player != null)
             {
+                player.Stop();
+                player.isLooping = true;
+                player.time = 0d;
                 player.frame = 0;
                 player.Play();
             }
@@ -125,22 +195,22 @@ namespace Hanok.UI
         {
             if (!_running) return;
             _played++;
-            if (_played >= Mathf.Max(1, playCount))
+
+            bool shouldHide = !loopUntilFloorTierChanged && _played >= Mathf.Max(1, playCount);
+            bool shouldUnlockInput = gateFloorInputUntilLoopCount && _played >= Mathf.Max(0, inputUnlockAfterCompletedLoops);
+            if (shouldUnlockInput && !shouldHide)
+                SetInputGate(false);
+
+            if (shouldHide)
             {
-                _running = false;
-                vp.Stop();
-                if (_fade != null) StopCoroutine(_fade);
-                _fade = StartCoroutine(FadeOutAndHide());
-            }
-            else
-            {
-                vp.frame = 0;
-                vp.Play();
+                BeginFadeOut();
             }
         }
 
         private IEnumerator FadeOutAndHide()
         {
+            UnsubscribeFloorTierChanged();
+
             float t = 0f;
             float start = canvasGroup != null ? canvasGroup.alpha : 1f;
             while (t < fadeOutDuration)
@@ -148,18 +218,25 @@ namespace Hanok.UI
                 t += Time.deltaTime;
                 float a = Mathf.Lerp(start, 0f, fadeOutDuration <= 0f ? 1f : t / fadeOutDuration);
                 if (canvasGroup != null) canvasGroup.alpha = a;
-                SetExtrasAlpha(a);   // 연결된 UI(액션버튼 등)도 같이 페이드아웃
+                SetExtrasAlpha(a);
                 yield return null;
             }
             if (canvasGroup != null) { canvasGroup.alpha = 0f; canvasGroup.interactable = false; canvasGroup.blocksRaycasts = false; }
             SetExtras(0f, false);
+            SetInputGate(false);
+            ReleasePlaybackGuards(revealHiddenGuideBoxes: true);
             _fade = null;
+            StartHiddenReveal();
         }
 
         private void HideNow()
         {
             if (canvasGroup != null) { canvasGroup.alpha = 0f; canvasGroup.interactable = false; canvasGroup.blocksRaycasts = false; }
             SetExtras(0f, false);
+            SetDelayedReveal(0f, false);
+            SetHiddenReveal(0f, false);
+            SetInputGate(false);
+            ReleasePlaybackGuards(revealHiddenGuideBoxes: false);
         }
 
         private void SetExtras(float alpha, bool interactable)
@@ -180,12 +257,343 @@ namespace Hanok.UI
             foreach (var g in hideWithVideo) if (g != null) g.alpha = alpha;
         }
 
+        private void StartDelayedReveal()
+        {
+            if (revealAfterVideoOpaque == null || revealAfterVideoOpaque.Length == 0) return;
+            if (_delayedReveal != null) StopCoroutine(_delayedReveal);
+            _delayedReveal = StartCoroutine(DelayedRevealRoutine());
+        }
+
+        private IEnumerator DelayedRevealRoutine()
+        {
+            float threshold = Mathf.Clamp01(revealOpaqueThreshold);
+            while (canvasGroup != null && canvasGroup.alpha < threshold)
+                yield return null;
+
+            if (revealAfterOpaqueDelay > 0f)
+                yield return new WaitForSeconds(revealAfterOpaqueDelay);
+
+            float t = 0f;
+            float dur = Mathf.Max(0.0001f, revealAfterOpaqueFadeDuration);
+            var starts = new float[revealAfterVideoOpaque.Length];
+            for (int i = 0; i < revealAfterVideoOpaque.Length; i++)
+                starts[i] = revealAfterVideoOpaque[i] != null ? revealAfterVideoOpaque[i].alpha : 1f;
+
+            while (t < dur)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / dur);
+                for (int i = 0; i < revealAfterVideoOpaque.Length; i++)
+                {
+                    var g = revealAfterVideoOpaque[i];
+                    if (g == null) continue;
+                    g.alpha = Mathf.Lerp(starts[i], 1f, u);
+                }
+                yield return null;
+            }
+
+            SetDelayedReveal(1f, false);
+            _delayedReveal = null;
+        }
+
+        private void SetDelayedReveal(float alpha, bool interactable)
+        {
+            if (revealAfterVideoOpaque == null) return;
+            foreach (var g in revealAfterVideoOpaque)
+            {
+                if (g == null) continue;
+                g.alpha = alpha;
+                g.interactable = interactable;
+                g.blocksRaycasts = interactable;
+            }
+        }
+
+        private void StartHiddenReveal()
+        {
+            if ((revealAfterVideoHidden == null || revealAfterVideoHidden.Length == 0) && _hiddenGuideBoxes.Count == 0) return;
+            if (_hiddenReveal != null) StopCoroutine(_hiddenReveal);
+            _hiddenReveal = StartCoroutine(HiddenRevealRoutine());
+        }
+
+        private IEnumerator HiddenRevealRoutine()
+        {
+            var targets = BuildHiddenRevealTargets();
+            if (targets.Count == 0)
+            {
+                _hiddenReveal = null;
+                yield break;
+            }
+
+            float t = 0f;
+            float dur = Mathf.Max(0.0001f, revealAfterHiddenFadeDuration);
+            var starts = new float[targets.Count];
+            for (int i = 0; i < targets.Count; i++)
+                starts[i] = targets[i] != null ? targets[i].alpha : 1f;
+
+            while (t < dur)
+            {
+                t += Time.deltaTime;
+                float u = Mathf.Clamp01(t / dur);
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    var g = targets[i];
+                    if (g == null) continue;
+                    g.alpha = Mathf.Lerp(starts[i], 1f, u);
+                }
+                yield return null;
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var g = targets[i];
+                if (g == null) continue;
+                g.alpha = 1f;
+                g.interactable = false;
+                g.blocksRaycasts = false;
+            }
+            _hiddenGuideBoxes.Clear();
+            _hiddenReveal = null;
+        }
+
+        private void SetHiddenReveal(float alpha, bool interactable)
+        {
+            if (revealAfterVideoHidden == null) return;
+            foreach (var g in revealAfterVideoHidden)
+            {
+                if (g == null) continue;
+                g.alpha = alpha;
+                g.interactable = interactable;
+                g.blocksRaycasts = interactable;
+            }
+        }
+
+        private void SetPhaseStartReveal(float alpha, bool interactable)
+        {
+            if (revealAtPhaseStart == null) return;
+            foreach (var g in revealAtPhaseStart)
+            {
+                if (g == null) continue;
+                g.alpha = alpha;
+                g.interactable = interactable;
+                g.blocksRaycasts = interactable;
+            }
+        }
+
+        private bool ShouldLockInputAtStart()
+        {
+            return gateFloorInputUntilLoopCount && inputUnlockAfterCompletedLoops > 0;
+        }
+
+        private void AcquirePlaybackGuards()
+        {
+            if (blockSensorInputWhileVisible && !_globalInputLockHeld)
+            {
+                GuideInputGate.PushLock();
+                _globalInputLockHeld = true;
+            }
+
+            ShowBlackBackdrop();
+            HideRuntimeGuideBoxes();
+        }
+
+        private void ReleasePlaybackGuards(bool revealHiddenGuideBoxes)
+        {
+            if (_globalInputLockHeld)
+            {
+                GuideInputGate.PopLock();
+                _globalInputLockHeld = false;
+            }
+            HideBlackBackdrop();
+            if (!revealHiddenGuideBoxes)
+                _hiddenGuideBoxes.Clear();
+        }
+
+        private void ShowBlackBackdrop()
+        {
+            if (!showBlackBackdropWhileVisible || _blackBackdropHeld) return;
+
+            CanvasGroup backdrop = ResolveBlackBackdrop();
+            if (backdrop == null) return;
+
+            _sharedBlackBackdropUsers++;
+            _blackBackdropHeld = true;
+            backdrop.gameObject.SetActive(true);
+            backdrop.transform.SetAsFirstSibling();
+            backdrop.alpha = 1f;
+            backdrop.interactable = false;
+            backdrop.blocksRaycasts = false;
+        }
+
+        private void HideBlackBackdrop()
+        {
+            if (!_blackBackdropHeld) return;
+
+            _blackBackdropHeld = false;
+            if (_sharedBlackBackdropUsers > 0)
+                _sharedBlackBackdropUsers--;
+
+            if (_sharedBlackBackdrop != null && _sharedBlackBackdropUsers <= 0)
+            {
+                _sharedBlackBackdrop.alpha = 0f;
+                _sharedBlackBackdrop.interactable = false;
+                _sharedBlackBackdrop.blocksRaycasts = false;
+            }
+        }
+
+        private CanvasGroup ResolveBlackBackdrop()
+        {
+            if (blackBackdrop != null)
+            {
+                _sharedBlackBackdrop = blackBackdrop;
+                return _sharedBlackBackdrop;
+            }
+            if (_sharedBlackBackdrop != null) return _sharedBlackBackdrop;
+
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas == null) canvas = FindAnyObjectByType<Canvas>();
+            if (canvas == null) return null;
+
+            foreach (var t in canvas.transform.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null || t.name != "BLACK") continue;
+                blackBackdrop = t.GetComponent<CanvasGroup>();
+                if (blackBackdrop == null)
+                    blackBackdrop = t.gameObject.AddComponent<CanvasGroup>();
+                _sharedBlackBackdrop = blackBackdrop;
+                return _sharedBlackBackdrop;
+            }
+
+            return null;
+        }
+
+        private void HideRuntimeGuideBoxes()
+        {
+            if (!hideGuideBoxesWhileVisible || _hiddenGuideBoxes.Count > 0) return;
+
+            Canvas canvas = GetComponentInParent<Canvas>();
+            Transform searchRoot = canvas != null ? canvas.transform : transform.root;
+            if (searchRoot == null) return;
+
+            foreach (var t in searchRoot.GetComponentsInChildren<Transform>(true))
+            {
+                if (!IsRuntimeGuideBoxTarget(t)) continue;
+                CanvasGroup group = t.GetComponent<CanvasGroup>();
+                bool wasVisible = IsCanvasGroupChainVisible(t);
+                if (group == null) group = t.gameObject.AddComponent<CanvasGroup>();
+                group.alpha = 0f;
+                group.interactable = false;
+                group.blocksRaycasts = false;
+                if (wasVisible)
+                    _hiddenGuideBoxes.Add(group);
+            }
+        }
+
+        private bool IsRuntimeGuideBoxTarget(Transform target)
+        {
+            if (target == null || !target.gameObject.activeInHierarchy) return false;
+            if (!target.name.EndsWith("GuideBox")) return false;
+            if (target == transform || transform.IsChildOf(target)) return false;
+            return true;
+        }
+
+        private bool IsCanvasGroupChainVisible(Transform target)
+        {
+            const float visibleThreshold = 0.001f;
+            for (Transform current = target; current != null; current = current.parent)
+            {
+                var groups = current.GetComponents<CanvasGroup>();
+                for (int i = 0; i < groups.Length; i++)
+                {
+                    var group = groups[i];
+                    if (group != null && group.enabled && group.alpha <= visibleThreshold)
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        private List<CanvasGroup> BuildHiddenRevealTargets()
+        {
+            var targets = new List<CanvasGroup>();
+            if (revealAfterVideoHidden != null)
+            {
+                foreach (var group in revealAfterVideoHidden)
+                    if (group != null && !targets.Contains(group))
+                        targets.Add(group);
+            }
+            foreach (var group in _hiddenGuideBoxes)
+                if (group != null && !targets.Contains(group))
+                    targets.Add(group);
+            return targets;
+        }
+
+        private void BeginFadeOut()
+        {
+            if (!_running && _fade != null) return;
+
+            _running = false;
+            if (player != null)
+            {
+                player.isLooping = false;
+                player.Stop();
+            }
+            if (_fade != null) StopCoroutine(_fade);
+            _fade = StartCoroutine(FadeOutAndHide());
+        }
+
+        private void ResolveFloorInputGate()
+        {
+            if (floorInputToGate == null && (gateFloorInputUntilLoopCount || loopUntilFloorTierChanged))
+                floorInputToGate = FindAnyObjectByType<FloorScaleController>();
+        }
+
+        private void SetInputGate(bool locked)
+        {
+            ResolveFloorInputGate();
+            if (floorInputToGate == null) return;
+            floorInputToGate.SetInputLockedByGuide(locked);
+        }
+
+        private void SubscribeFloorTierChanged()
+        {
+            ResolveFloorInputGate();
+            if (floorInputToGate == null || _floorTierSubscribed || floorInputToGate.onTierChanged == null) return;
+            floorInputToGate.onTierChanged.AddListener(OnFloorTierChanged);
+            _floorTierSubscribed = true;
+        }
+
+        private void UnsubscribeFloorTierChanged()
+        {
+            if (!_floorTierSubscribed || floorInputToGate == null || floorInputToGate.onTierChanged == null) return;
+            floorInputToGate.onTierChanged.RemoveListener(OnFloorTierChanged);
+            _floorTierSubscribed = false;
+        }
+
+        private void OnFloorTierChanged(int tier)
+        {
+            if (!loopUntilFloorTierChanged || !_running) return;
+            if (_played < Mathf.Max(0, inputUnlockAfterCompletedLoops)) return;
+            if (tier < Mathf.Max(1, hideOnFloorTierAtLeast)) return;
+            BeginFadeOut();
+        }
+
         private void StopAll()
         {
             _running = false;
             if (_watch != null) { StopCoroutine(_watch); _watch = null; }
             if (_fade != null) { StopCoroutine(_fade); _fade = null; }
-            if (player != null && player.isPlaying) player.Stop();
+            if (_delayedReveal != null) { StopCoroutine(_delayedReveal); _delayedReveal = null; }
+            if (_hiddenReveal != null) { StopCoroutine(_hiddenReveal); _hiddenReveal = null; }
+            UnsubscribeFloorTierChanged();
+            SetInputGate(false);
+            SetExtras(0f, false);
+            ReleasePlaybackGuards(revealHiddenGuideBoxes: false);
+            if (player != null)
+            {
+                player.isLooping = false;
+                if (player.isPlaying) player.Stop();
+            }
         }
     }
 }

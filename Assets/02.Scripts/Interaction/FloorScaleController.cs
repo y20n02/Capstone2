@@ -198,6 +198,10 @@ public class FloorScaleController : MonoBehaviour
     [Header("── 디버그 ──")]
     public bool logTransitions = true;
 
+    [Header("── Guide Input Lock ──")]
+    [SerializeField] private bool inputLockedByGuide;
+    public bool InputLockedByGuide => inputLockedByGuide;
+
     // ─────────────────────────────────────────────────
     // Runtime
     // ─────────────────────────────────────────────────
@@ -321,9 +325,19 @@ public class FloorScaleController : MonoBehaviour
 
     private void Update()
     {
+        bool guideLocked = inputLockedByGuide || GuideInputGate.IsLocked;
+
         // 와이어 색에 따라 망치 토글 가드 갱신 — 빨간색(범위 밖)이면 toggle 금지.
         if (hammerModeController != null)
-            hammerModeController.SetCanToggle(IsInLockRange());
+            hammerModeController.SetCanToggle(!guideLocked && IsInLockRange());
+
+        if (guideLocked)
+        {
+            ReleaseTierGrab();
+            _twoHandPinching = false;
+            ResetHammerHits();
+            return;
+        }
 
         if (_locked || leapProvider == null || floorTarget == null) return;
 
@@ -413,6 +427,19 @@ public class FloorScaleController : MonoBehaviour
         {
             ApplyTier(_currentTier - 1, silent: false);
             _tierStartAvgY = avgY;
+        }
+    }
+
+    public void SetInputLockedByGuide(bool locked)
+    {
+        if (inputLockedByGuide == locked) return;
+
+        inputLockedByGuide = locked;
+        if (locked)
+        {
+            ReleaseTierGrab();
+            _twoHandPinching = false;
+            ResetHammerHits();
         }
     }
 

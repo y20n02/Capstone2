@@ -595,6 +595,12 @@ namespace Hanok.Interaction
                 if (tDown) DebugTriggerUserSwing();
             }
 
+            if (GuideInputGate.IsLocked)
+            {
+                _wasStrikingUser = false;
+                return;
+            }
+
             // 손이 한 번이라도 잡혀야 시작 (페이즈 진입 직후 손 없으면 박자 안 시작)
             if (startPausedUntilHandSeen && !_started)
             {
@@ -616,6 +622,8 @@ namespace Hanok.Interaction
 
         private bool HasHand()
         {
+            if (GuideInputGate.IsLocked) return false;
+
             var frame = leapProvider != null ? leapProvider.CurrentFrame : null;
             return frame != null && frame.Hands != null && frame.Hands.Count > 0;
         }
@@ -821,6 +829,8 @@ namespace Hanok.Interaction
 
         private Hand FindUserHand()
         {
+            if (GuideInputGate.IsLocked) return null;
+
             var frame = leapProvider.CurrentFrame;
             if (frame == null || frame.Hands == null) return null;
 

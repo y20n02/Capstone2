@@ -121,6 +121,13 @@ public class HammerVisualFollower : MonoBehaviour
 
     private void Update()
     {
+        if (GuideInputGate.IsLocked)
+        {
+            _wasStriking = false;
+            SetVisualVisible(false);
+            return;
+        }
+
         bool hasPose = TryGetHandPose(out Vector3 position, out Quaternion rotation);
 
         // 손이 없으면 디버그 타깃으로 폴백 (씬 셋업/디바이스 없을 때).
@@ -225,6 +232,7 @@ public class HammerVisualFollower : MonoBehaviour
         position = default;
         rotation = default;
 
+        if (GuideInputGate.IsLocked) return false;
         if (leapProvider == null) return false;
 
         Frame frame = leapProvider.CurrentFrame;

@@ -112,6 +112,11 @@ namespace Hanok.Interaction
         void Update()
         {
             if (Input.GetKeyDown(clearKey)) { ClearAll(); return; }
+            if (GuideInputGate.IsLocked)
+            {
+                _hasLast = false;
+                return;
+            }
             if (IsFinished) return;
 
             bool got = TryGetInput(out Vector2 uv, out bool penDown);
@@ -185,6 +190,7 @@ namespace Hanok.Interaction
 
         bool HasLeapHand()
         {
+            if (GuideInputGate.IsLocked) return false;
             if (leapProvider == null) return false;
             var f = leapProvider.CurrentFrame;
             return f != null && f.Hands != null && f.Hands.Count > 0;
@@ -193,6 +199,7 @@ namespace Hanok.Interaction
         bool TryLeap(out Vector2 uv, out bool penDown)
         {
             uv = default; penDown = false;
+            if (GuideInputGate.IsLocked) return false;
             if (leapProvider == null) return false;
             var frame = leapProvider.CurrentFrame;
             if (frame == null || frame.Hands == null || frame.Hands.Count == 0) return false;

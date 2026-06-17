@@ -119,6 +119,7 @@ namespace Hanok.Interaction
         {
             if (!_phaseActive || targetBeam == null) return;
             if (!targetBeam.gameObject.activeInHierarchy) return; // 공개 전 대기
+            if (GuideInputGate.IsLocked) return;
 
             if (!_cached) CacheSeat();
             if (_advancing) return;
@@ -234,6 +235,8 @@ namespace Hanok.Interaction
         private bool TryHands(out float leftY, out float rightY, out bool grasped)
         {
             leftY = rightY = 0f; grasped = false;
+            if (GuideInputGate.IsLocked) return false;
+
             Vector3 lp = Vector3.zero, rp = Vector3.zero; float lg = 0f, rg = 0f; bool hasL = false, hasR = false;
             var frame = leapProvider != null ? leapProvider.CurrentFrame : null;
             if (frame != null && frame.Hands != null)

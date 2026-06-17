@@ -29,6 +29,7 @@ public class LeapHandInput : MonoBehaviour, IHandInputSource
 
     HandInputData GetHand(bool wantLeft)
     {
+        if (GuideInputGate.IsLocked) return new HandInputData { isValid = false };
         if (leapProvider == null) return new HandInputData { isValid = false };
         var frame = leapProvider.CurrentFrame;
         if (frame == null) return new HandInputData { isValid = false };

@@ -58,12 +58,11 @@ public class LeapHandMarker : MonoBehaviour
 
     void LateUpdate()
     {
+        HideMarkers();
+        if (GuideInputGate.IsLocked) return;
         if (leapProvider == null) return;
         var frame = leapProvider.CurrentFrame;
-
-        _leftPalm.SetActive(false);
-        _rightPalm.SetActive(false);
-        for (int i = 0; i < 5; i++) { _leftTips[i].SetActive(false); _rightTips[i].SetActive(false); }
+        if (frame == null || frame.Hands == null) return;
 
         foreach (var hand in frame.Hands)
         {
@@ -80,6 +79,17 @@ public class LeapHandMarker : MonoBehaviour
             UpdateMarkerColor(palm, cur);
 
             // 손바닥 마커만 (Ultraleap 6.x API 호환)
+        }
+    }
+
+    void HideMarkers()
+    {
+        if (_leftPalm != null) _leftPalm.SetActive(false);
+        if (_rightPalm != null) _rightPalm.SetActive(false);
+        for (int i = 0; i < 5; i++)
+        {
+            if (_leftTips[i] != null) _leftTips[i].SetActive(false);
+            if (_rightTips[i] != null) _rightTips[i].SetActive(false);
         }
     }
 

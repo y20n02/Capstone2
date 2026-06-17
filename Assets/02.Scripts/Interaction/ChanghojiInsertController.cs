@@ -96,6 +96,7 @@ namespace Hanok.Interaction
         void Update()
         {
             if (_completed || target == null) return;
+            if (GuideInputGate.IsLocked) return;
 
             bool bothOpen = HasBothOpenHandsNear(target.position, maxHandDistance);
 
@@ -167,6 +168,7 @@ namespace Hanok.Interaction
 
         bool HasBothOpenHandsNear(Vector3 center, float radius)
         {
+            if (GuideInputGate.IsLocked) return false;
             if (leapProvider == null) return false;
             var frame = leapProvider.CurrentFrame;
             if (frame == null) return false;

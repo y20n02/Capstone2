@@ -62,6 +62,16 @@ public class IntroHandDetectTrigger : MonoBehaviour
     void Update()
     {
         if (completed) return;
+        if (GuideInputGate.IsLocked)
+        {
+            if (scanning && resetOnHandLost)
+            {
+                scanning = false;
+                elapsed = 0f;
+                onScanReset?.Invoke();
+            }
+            return;
+        }
 
         bool leapHand = leapProvider != null
                         && leapProvider.CurrentFrame != null

@@ -52,13 +52,16 @@ namespace Hanok.UI
         }
 
         /// <summary>외부에서 페이즈 인트로를 띄울 때 호출. sprite 있으면 PNG로, 없으면 텍스트로 표시.</summary>
-        public void Show(string title, string body, Sprite sprite = null)
+        public void Show(string title, string body, Sprite sprite = null, float spriteScale = 1f)
         {
             bool useSprite = sprite != null && spriteImage != null;
             if (useSprite)
             {
                 spriteImage.sprite = sprite;
                 spriteImage.enabled = true;
+                spriteImage.SetNativeSize();
+                float scale = spriteScale > 0f ? spriteScale : 1f;
+                spriteImage.rectTransform.sizeDelta *= scale;
                 if (titleText != null) titleText.gameObject.SetActive(false);
                 if (bodyText  != null) bodyText.gameObject.SetActive(false);
             }

@@ -117,6 +117,13 @@ namespace Hanok.Interaction
 
         void LateUpdate()
         {
+            if (GuideInputGate.IsLocked)
+            {
+                if (hideWhenNoHand) SetVisible(false);
+                if (_isPainting) SetPainting(false);
+                return;
+            }
+
             if (!TryGetHand(out var hand))
             {
                 if (hideWhenNoHand) SetVisible(false);
@@ -178,6 +185,7 @@ namespace Hanok.Interaction
         bool TryGetHand(out Hand hand)
         {
             hand = null;
+            if (GuideInputGate.IsLocked) return false;
             if (leapProvider == null) return false;
             var frame = leapProvider.CurrentFrame;
             if (frame == null) return false;

@@ -44,6 +44,8 @@ namespace Hanok.UI
             [Header("── PNG 스프라이트 (Figma export) ──")]
             [Tooltip("인트로 패널 통 PNG (제목+본문+동양프레임 다 포함). 셋되면 텍스트 컴포넌트 무시.")]
             public Sprite introSprite;
+            [Tooltip("Optional multiplier for introSprite size. Use 1 for native size.")]
+            public float introSpriteScale = 1f;
             [Tooltip("인터랙션 가이드 패널 상단 타이틀 PNG (예: '제1장: 기단 쌓기'). 셋되면 가이드 패널 TitleText 대신 표시.")]
             public Sprite guideTitleSprite;
             [Tooltip("가이드 박스 PNG (헤더칩+본문+화살표 다 포함).")]
