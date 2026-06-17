@@ -87,6 +87,22 @@ public class MaterialSelectController : MonoBehaviour
         public GameObject[] showcaseObjects;
     }
 
+    private struct LinkedSumaksaeMaterialSet
+    {
+        public string roofMaterialPath;
+        public string sumaksaeMaterialPath;
+        public string ammaksaeMaterialPath;
+        public string baseSumaksaeMaterialName;
+
+        public LinkedSumaksaeMaterialSet(string roofMaterialPath, string sumaksaeMaterialPath, string ammaksaeMaterialPath, string baseSumaksaeMaterialName)
+        {
+            this.roofMaterialPath = roofMaterialPath;
+            this.sumaksaeMaterialPath = sumaksaeMaterialPath;
+            this.ammaksaeMaterialPath = ammaksaeMaterialPath;
+            this.baseSumaksaeMaterialName = baseSumaksaeMaterialName;
+        }
+    }
+
     [Header("移댄뀒怨좊━ ?ㅼ젙 (3媛? 紐⑹옱 / ?섎쭑??/ 李쏀?)")]
     public MaterialCategory[] categories = new MaterialCategory[3];
 
@@ -355,9 +371,12 @@ public class MaterialSelectController : MonoBehaviour
         int receiverCount = ApplyToReceivers(category.categoryName, option.material3D, option.mesh3D);
         if (receiverCount > 0) appliedAny = true;
 
+        int linkedCount = ApplyLinkedSumaksaeMaterials(category, option);
+        if (linkedCount > 0) appliedAny = true;
+
         if (appliedAny)
             Debug.Log($"[MaterialSelect] Applied {option.material3D?.name} to {category.categoryName} " +
-                      $"({receiverCount} receivers + explicit targets)" +
+                      $"({receiverCount} receivers + explicit targets + {linkedCount} linked targets)" +
                       (option.mesh3D != null ? $" [mesh: {option.mesh3D.name}]" : ""));
     }
 
@@ -397,6 +416,208 @@ public class MaterialSelectController : MonoBehaviour
         return count;
     }
 
+    int ApplyLinkedSumaksaeMaterials(MaterialCategory category, MaterialOption option)
+    {
+        if (category == null || option == null)
+            return 0;
+
+        if (!ContainsText(category.categoryName, "\uC218\uB9C9\uC0C8"))
+            return 0;
+
+        if (!TryGetLinkedSumaksaeMaterialSet(option.optionName, out LinkedSumaksaeMaterialSet set))
+            return 0;
+
+        Material roofMaterial = LoadLinkedMaterial(set.roofMaterialPath);
+        Material sumaksaeMaterial = LoadLinkedMaterial(set.sumaksaeMaterialPath);
+        Material ammaksaeMaterial = LoadLinkedMaterial(set.ammaksaeMaterialPath);
+
+        int roofCount = ApplyMaterialByHints(
+            roofMaterial,
+            new[] { "\uAE30\uC640_\uC9C0\uBD95", "\uB9C8\uB8E8\uAE30\uC640", "\uC6A9\uB9C8\uB8E8\uC55E", "\uC6A9\uB9C8\uB8E8\uB4A4", "Mesh2196", "Mesh4407", "Mesh4409", "kiwa", "RoofTile", "Roof_Tile", "TileRoof", "SM_JWD_Roof", "SM_Roof", "SM_Castle_Roof", "MaruTile" },
+            new[] { "kiwa", "RoofTile" },
+            new[] { "Sumaksae", "Ammaksae", "Tile_Sumaksae", "Tile_Ammaksae", "\uC218\uB9C9\uC0C8", "\uC554\uB9C9\uC0C8" },
+            true);
+
+        int sumaksaeCount = ApplyMaterialByHints(
+            sumaksaeMaterial,
+            new[] { "Sumaksae", "Tile_Sumaksae", "\uC218\uB9C9\uC0C8" },
+            new[] { set.baseSumaksaeMaterialName, "Tile_Sumaksae" },
+            new[] { "Ammaksae", "Tile_Ammaksae", "\uC554\uB9C9\uC0C8" },
+            true);
+
+        int ammaksaeCount = ApplyMaterialByHints(
+            ammaksaeMaterial,
+            new[] { "Ammaksae", "Tile_Ammaksae", "\uC554\uB9C9\uC0C8" },
+            new[] { "Tile_Ammaksae_m", "Tile_Ammaksae" },
+            null,
+            true);
+
+        int total = roofCount + sumaksaeCount + ammaksaeCount;
+        Debug.Log($"[MaterialSelect] Linked Sumaksae option '{option.optionName}' roof={roofCount}, sumaksae={sumaksaeCount}, ammaksae={ammaksaeCount}.");
+        return total;
+    }
+
+    bool TryGetLinkedSumaksaeMaterialSet(string optionName, out LinkedSumaksaeMaterialSet set)
+    {
+        if (ContainsText(optionName, "\uC5F0\uD654"))
+        {
+            set = new LinkedSumaksaeMaterialSet(
+                "Assets/03.Models/kiwa/kiwa_black.mat",
+                "Assets/04.Materials/Materials/Roof Tiles/Tile_Sumaksae_Y 1.mat",
+                "Assets/03.Models/Roof_Tiles/Ammaksae/Tile_Ammaksae_B.mat",
+                "Tile_Sumaksae_Y");
+            return true;
+        }
+
+        if (ContainsText(optionName, "\uB300\uC6D0\uC0AC"))
+        {
+            set = new LinkedSumaksaeMaterialSet(
+                "Assets/03.Models/kiwa/kiwa_blue.mat",
+                "Assets/04.Materials/Materials/Roof Tiles/Tile_Sumaksae_D 1.mat",
+                "Assets/03.Models/Roof_Tiles/Ammaksae/Tile_Ammaksae_Blue.mat",
+                "Tile_Sumaksae_D");
+            return true;
+        }
+
+        if (ContainsText(optionName, "\uBCF4\uC0C1"))
+        {
+            set = new LinkedSumaksaeMaterialSet(
+                "Assets/03.Models/kiwa/kiwa_grayish brown.mat",
+                "Assets/04.Materials/Materials/Roof Tiles/Tile_Sumaksae_B 1.mat",
+                "Assets/03.Models/Roof_Tiles/Ammaksae/Tile_Ammaksae_H.mat",
+                "Tile_Sumaksae_B");
+            return true;
+        }
+
+        set = new LinkedSumaksaeMaterialSet();
+        return false;
+    }
+
+    Material LoadLinkedMaterial(string assetPath)
+    {
+        if (string.IsNullOrEmpty(assetPath))
+            return null;
+
+#if UNITY_EDITOR
+        Material editorMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(assetPath);
+        if (editorMaterial != null)
+            return editorMaterial;
+#endif
+
+        string materialName = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+        Material[] loadedMaterials = Resources.FindObjectsOfTypeAll<Material>();
+        foreach (Material material in loadedMaterials)
+        {
+            if (material == null)
+                continue;
+
+            if (string.Equals(NormalizeMaterialName(material.name), materialName, System.StringComparison.OrdinalIgnoreCase))
+                return material;
+        }
+
+        Debug.LogWarning($"[MaterialSelect] Could not find linked material: {assetPath}");
+        return null;
+    }
+
+    int ApplyMaterialByHints(Material material, string[] includeNameHints, string[] includeMaterialHints, string[] excludeNameHints, bool replaceAllSlotsWhenNameMatches)
+    {
+        if (material == null)
+            return 0;
+
+        Renderer[] renderers = FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        int changedRenderers = 0;
+
+        foreach (Renderer renderer in renderers)
+        {
+            if (renderer == null)
+                continue;
+
+            string hierarchyName = BuildHierarchyName(renderer.transform);
+            if (ContainsAny(hierarchyName, excludeNameHints))
+                continue;
+
+            bool nameMatched = ContainsAny(hierarchyName, includeNameHints);
+            Material[] materials = renderer.sharedMaterials;
+            if (materials == null || materials.Length == 0)
+                continue;
+
+            bool changed = false;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                string currentName = materials[i] != null ? NormalizeMaterialName(materials[i].name) : string.Empty;
+                bool materialMatched = ContainsAny(currentName, includeMaterialHints);
+
+                if (materialMatched || (replaceAllSlotsWhenNameMatches && nameMatched))
+                {
+                    if (materials[i] != material)
+                    {
+                        materials[i] = material;
+                        changed = true;
+                    }
+                }
+            }
+
+            if (!changed)
+                continue;
+
+            renderer.sharedMaterials = materials;
+            changedRenderers++;
+        }
+
+        return changedRenderers;
+    }
+
+    static string BuildHierarchyName(Transform transform)
+    {
+        if (transform == null)
+            return string.Empty;
+
+        List<string> names = new List<string>();
+        Transform current = transform;
+        while (current != null)
+        {
+            names.Add(current.name);
+            current = current.parent;
+        }
+
+        return string.Join("/", names);
+    }
+
+    static string NormalizeMaterialName(string materialName)
+    {
+        if (string.IsNullOrEmpty(materialName))
+            return string.Empty;
+
+        return materialName
+            .Replace(" (Instance)", string.Empty)
+            .Replace("(Instance)", string.Empty)
+            .Replace(" (Clone)", string.Empty)
+            .Replace("(Clone)", string.Empty)
+            .Trim();
+    }
+
+    static bool ContainsText(string source, string text)
+    {
+        if (string.IsNullOrEmpty(source) || string.IsNullOrEmpty(text))
+            return false;
+
+        return source.IndexOf(text, System.StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    static bool ContainsAny(string source, string[] texts)
+    {
+        if (string.IsNullOrEmpty(source) || texts == null)
+            return false;
+
+        foreach (string text in texts)
+        {
+            if (ContainsText(source, text))
+                return true;
+        }
+
+        return false;
+    }
+
     void ApplyMaterialToActualTargetsOnPreview(MaterialCategory category, MaterialOption option)
     {
         if (category == null) return;
@@ -416,6 +637,7 @@ public class MaterialSelectController : MonoBehaviour
         // categoryApplyTargets 없어도 MaterialReceiver 스캔은 항상 실행
         // → 선택 즉시 한옥 모델에 반영
         ApplyToReceivers(category.categoryName, option.material3D, option.mesh3D);
+        ApplyLinkedSumaksaeMaterials(category, option);
     }
 
     IEnumerable<Renderer> EnumerateTargetRenderers(MaterialApplyTargetGroup targetGroup)

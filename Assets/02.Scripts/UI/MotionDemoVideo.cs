@@ -73,6 +73,8 @@ namespace Hanok.UI
         private Coroutine _watch;
         private Coroutine _fade;
         private Coroutine _endWatch;
+        private bool _playbackStartObserved;
+        private float _lastBoundaryRealtime;
         private bool _boundaryHandled;   // 이번 재생 사이클의 클립 끝을 이미 처리했는지 (이벤트/폴링 중복 방지).
         private Coroutine _delayedReveal;
         private Coroutine _hiddenReveal;
@@ -186,6 +188,8 @@ namespace Hanok.UI
             if (player != null)
             {
                 _boundaryHandled = false;
+                _playbackStartObserved = false;
+                _lastBoundaryRealtime = -999f;
                 player.Stop();
                 player.isLooping = true;
                 player.time = 0d;
@@ -208,7 +212,14 @@ namespace Hanok.UI
         /// _boundaryHandled로 같은 사이클의 중복 처리를 막는다.</summary>
         private void HandleClipBoundary(VideoPlayer vp)
         {
-            if (!_running || _boundaryHandled) return;
+            if (!_running || _boundaryHandled || !_playbackStartObserved) return;
+
+            float minBoundaryInterval = 0.25f;
+            if (vp != null && vp.length > 0.01d)
+                minBoundaryInterval = Mathf.Min(0.75f, Mathf.Max(0.1f, (float)vp.length * 0.5f));
+            if (Time.unscaledTime - _lastBoundaryRealtime < minBoundaryInterval) return;
+            _lastBoundaryRealtime = Time.unscaledTime;
+
             _boundaryHandled = true;
             _played++;
 
@@ -232,12 +243,25 @@ namespace Hanok.UI
 
             while (_running && player != null)
             {
-                if (_boundaryHandled && player.isPlaying && player.time < 0.1d)
+                double time = player.time;
+                double length = player.length;
+                double endWindow = length > 0.01d ? Mathf.Min(0.08f, Mathf.Max(0.02f, (float)length * 0.1f)) : 0.06d;
+                double restartWindow = length > 0.01d ? Mathf.Min(0.25f, Mathf.Max(0.05f, (float)length * 0.2f)) : 0.1d;
+
+                if (!_playbackStartObserved)
+                {
+                    if (player.isPlaying && length > 0.01d && time < length - endWindow)
+                        _playbackStartObserved = true;
+                    yield return null;
+                    continue;
+                }
+
+                if (_boundaryHandled && player.isPlaying && time > restartWindow && time < length - endWindow)
                     _boundaryHandled = false;
 
                 // isPlaying은 클립 끝에서 false가 되며 마지막 프레임에 멈추므로 조건에서 제외 —
                 // 재생위치(time)만으로 끝을 판정한다. (isPlaying을 넣었던 게 '1회 재생 후 안 사라짐' 버그였음)
-                if (!_boundaryHandled && player.length > 0.01 && player.time >= player.length - 0.06)
+                if (!_boundaryHandled && length > 0.01 && time >= length - endWindow)
                     HandleClipBoundary(player);
                 yield return null;
             }
