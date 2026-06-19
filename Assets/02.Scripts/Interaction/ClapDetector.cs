@@ -57,6 +57,13 @@ namespace Hanok.Interaction
 
         void Update()
         {
+            if (GuideInputGate.IsLocked)
+            {
+                _hasPrev = false;
+                _approachingSince = -1f;
+                return;
+            }
+
             if (leapProvider == null) return;
             var frame = leapProvider.CurrentFrame;
 

@@ -1,8 +1,10 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.SceneManagement;
 
 public class SceneLoader : MonoBehaviour
 {
+    [SerializeField] private bool enableKeyboardShortcuts = false;
+
     public const string IntroScene      = "00_Intro";
     public const string LabScene        = "01_Lab";
     public const string AccumulateScene = "02_Accumulate";
@@ -37,6 +39,8 @@ public class SceneLoader : MonoBehaviour
     // 키보드로 테스트할 때만 사용
     void Update()
     {
+        if (!enableKeyboardShortcuts) return;
+
         if (Input.GetKeyDown(KeyCode.F1)) LoadIntro();
         if (Input.GetKeyDown(KeyCode.F2)) LoadLab();
         if (Input.GetKeyDown(KeyCode.F3)) LoadAccumulate();

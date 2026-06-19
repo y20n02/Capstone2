@@ -144,6 +144,8 @@ public class PillarController : MonoBehaviour
 
     private void Update()
     {
+        if (GuideInputGate.IsLocked) return;
+
         if (!ShouldRunPhaseLogic()) return;
         if (leapProvider == null || CurrentMode == Mode.Done) return;
 

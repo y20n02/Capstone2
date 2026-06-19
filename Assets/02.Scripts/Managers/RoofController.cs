@@ -127,6 +127,12 @@ public class RoofController : MonoBehaviour
     private void Update()
     {
         if (_mode == Mode.Fixed) return;
+        if (GuideInputGate.IsLocked)
+        {
+            _wasMovingDown = false;
+            SetMode(Mode.Idle);
+            return;
+        }
         if (leapProvider == null || roofObject == null) return;
 
         Frame frame = leapProvider.CurrentFrame;

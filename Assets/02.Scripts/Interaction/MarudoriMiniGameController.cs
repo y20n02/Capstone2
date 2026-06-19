@@ -150,6 +150,7 @@ namespace Hanok.Interaction
         private bool _fixComplete;
         private bool _wasLastSuccess;
         private int _attempts;
+        private bool _playedHandDemoThisPhase;
 
         [Header("── Retry Tuning ──")]
         [Tooltip("실패 후 어긋난 위치에 머무는 시간(초). 까마귀 등장 직전.")]
@@ -211,6 +212,7 @@ namespace Hanok.Interaction
             }
 
             _attempts = 0;
+            _playedHandDemoThisPhase = false;
             StartCoroutine(RunSequence());
         }
 
@@ -290,7 +292,11 @@ namespace Hanok.Interaction
             StartSwingSound();
 
             // 흔들림이 실제로 시작되는 이 시점에 손동작 데모 영상 재생 (인트로 직후가 아니라)
-            if (handDemoVideo != null) handDemoVideo.PlayDemo();
+            if (!_playedHandDemoThisPhase && handDemoVideo != null)
+            {
+                _playedHandDemoThisPhase = true;
+                handDemoVideo.PlayDemo();
+            }
         }
 
         void Update()

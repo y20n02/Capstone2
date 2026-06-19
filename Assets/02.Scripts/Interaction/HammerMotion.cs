@@ -108,6 +108,12 @@ namespace Hanok.Interaction
 
         private void OnUpdateFrame(Frame frame)
         {
+            if (GuideInputGate.IsLocked)
+            {
+                _wasMovingDown = false;
+                return;
+            }
+
             foreach (Hand hand in frame.Hands)
             {
                 if (!IsTargetHand(hand)) continue;

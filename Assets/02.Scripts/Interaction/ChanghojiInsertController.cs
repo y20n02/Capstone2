@@ -97,6 +97,7 @@ namespace Hanok.Interaction
         {
             if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
             if (_completed || target == null) return;
+            if (GuideInputGate.IsLocked) return;
 
             bool bothOpen = HasBothOpenHandsNear(target.position, maxHandDistance);
 
@@ -168,6 +169,7 @@ namespace Hanok.Interaction
 
         bool HasBothOpenHandsNear(Vector3 center, float radius)
         {
+            if (GuideInputGate.IsLocked) return false;
             if (leapProvider == null) return false;
             var frame = leapProvider.CurrentFrame;
             if (frame == null) return false;

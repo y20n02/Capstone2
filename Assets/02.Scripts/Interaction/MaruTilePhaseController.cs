@@ -149,6 +149,11 @@ namespace Hanok.Interaction
         {
             if (Hanok.UI.PhaseIntroController.IsIntroActive) return; // 인트로 타이틀 동안 입력 차단
             if (_finished || _locked) return;
+            if (GuideInputGate.IsLocked)
+            {
+                _wasHammerDown = false;
+                return;
+            }
             if (_stage >= 3) return; // 3번 다 깨면 더 이상 입력 안 받음
 
             if (DetectHammerTap())
@@ -179,6 +184,8 @@ namespace Hanok.Interaction
 
         private Hand FindUserHand()
         {
+            if (GuideInputGate.IsLocked) return null;
+
             var frame = leapProvider != null ? leapProvider.CurrentFrame : null;
             if (frame == null || frame.Hands == null) return null;
             foreach (var h in frame.Hands)

@@ -114,6 +114,13 @@ namespace Hanok.Interaction
 
         private void Update()
         {
+            if (GuideInputGate.IsLocked)
+            {
+                _wasPinching = false;
+                SetHover(false);
+                return;
+            }
+
             if (_cooldownTimer > 0f) _cooldownTimer -= Time.deltaTime;
 
             DetectLeap();

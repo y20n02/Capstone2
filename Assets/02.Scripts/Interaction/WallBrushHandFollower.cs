@@ -118,6 +118,13 @@ namespace Hanok.Interaction
         void LateUpdate()
         {
             if (Hanok.UI.PhaseIntroController.IsIntroActive) { if (_isPainting) SetPainting(false); SetVisible(false); return; } // 인트로 동안 칠/브러시 차단
+            if (GuideInputGate.IsLocked)
+            {
+                if (hideWhenNoHand) SetVisible(false);
+                if (_isPainting) SetPainting(false);
+                return;
+            }
+
             if (!TryGetHand(out var hand))
             {
                 if (hideWhenNoHand) SetVisible(false);
@@ -179,6 +186,7 @@ namespace Hanok.Interaction
         bool TryGetHand(out Hand hand)
         {
             hand = null;
+            if (GuideInputGate.IsLocked) return false;
             if (leapProvider == null) return false;
             var frame = leapProvider.CurrentFrame;
             if (frame == null) return false;

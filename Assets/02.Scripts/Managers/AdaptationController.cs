@@ -93,6 +93,8 @@ public class AdaptationController : MonoBehaviour
 
     void Update()
     {
+        if (GuideInputGate.IsLocked) return;
+
         switch (CurrentStep)
         {
             case Step.PickUp:  TickPickUp();  break;

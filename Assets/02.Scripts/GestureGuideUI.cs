@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.UI;
 using Leap;
 
@@ -67,6 +67,12 @@ public class GestureGuideUI : MonoBehaviour
     private void UpdateHandStatus()
     {
         if (handStatusText == null || leapProvider == null) return;
+        if (GuideInputGate.IsLocked)
+        {
+            handStatusText.text = "손이 인식되지 않습니다";
+            handStatusText.color = Color.yellow;
+            return;
+        }
 
         Frame frame = leapProvider.CurrentFrame;
         bool handsVisible = frame != null && frame.Hands.Count > 0;
