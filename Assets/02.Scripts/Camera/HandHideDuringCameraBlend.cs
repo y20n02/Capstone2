@@ -28,11 +28,14 @@ namespace Hanok.Camera
         [Tooltip("로그 출력.")]
         public bool logTransitions = false;
 
+        [Tooltip("손동작 가이드(모션 데모 영상)가 표시되는 동안 손을 숨긴다. GuideInputGate 잠금에 연동 — 가이드가 끝나면 손/입력이 함께 복구된다.")]
+        public bool hideHandsDuringGuide = true;
+
         private readonly List<GameObject> _hidden = new List<GameObject>();
         private bool _isHidden;
 
         /// <summary>
-        /// 현재 손이 숨겨진 상태인지 (인트로 타이틀 표시 / 카메라 전환 / 강제 숨김 중 하나라도 활성).
+        /// 현재 손이 숨겨진 상태인지 (인트로 타이틀 표시 / 카메라 전환 / 강제 숨김 / 손동작 가이드 표시 중 하나라도 활성).
         /// 런타임 생성 마커처럼 hideRoots로 못 끄는 부가 손 시각화(LeapHandMarker)가 이 값을 참조해 함께 숨는다.
         /// </summary>
         public bool HandsCurrentlyHidden => _isHidden;
@@ -66,8 +69,12 @@ namespace Hanok.Camera
                     blending = false;
             }
 
-            // 카메라 블렌드 중이거나, 외부 강제 숨김(자동 연출 구간), 또는 인트로 타이틀 표시 중일 때 숨김.
-            bool shouldHide = blending || _forceHide || _introHide;
+            // 손동작 가이드(모션 데모 영상)가 떠 있는 동안엔 GuideInputGate가 잠겨 입력이 막힌다.
+            // 그 동안 손도 함께 숨겨 체험자가 가이드에만 집중하게 하고, 가이드가 끝나면(잠금 해제) 손/입력이 같이 복구된다.
+            bool guideHide = hideHandsDuringGuide && GuideInputGate.IsLocked;
+
+            // 카메라 블렌드 중이거나, 외부 강제 숨김(자동 연출 구간), 인트로 타이틀 표시 중, 또는 가이드 표시 중일 때 숨김.
+            bool shouldHide = blending || _forceHide || _introHide || guideHide;
 
             if (shouldHide)
             {
