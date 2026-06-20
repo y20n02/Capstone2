@@ -26,6 +26,7 @@ namespace Hanok.EditorTools
         private Vector2 _scroll;
         private readonly List<Hanok.Interaction.AdaptationHammerCue> _cues = new();
         private readonly List<Hanok.UI.MotionDemoVideo> _videos = new();
+        private readonly List<PillarPhaseController> _pillars = new();
 
         private void OnEnable() => Refresh();
         private void OnHierarchyChange() { Refresh(); Repaint(); }
@@ -41,6 +42,10 @@ namespace Hanok.EditorTools
             _videos.AddRange(Object.FindObjectsByType<Hanok.UI.MotionDemoVideo>(
                 FindObjectsInactive.Include, FindObjectsSortMode.None)
                 .OrderBy(v => GetInt(v, "activePhase")));
+
+            _pillars.Clear();
+            _pillars.AddRange(Object.FindObjectsByType<PillarPhaseController>(
+                FindObjectsInactive.Include, FindObjectsSortMode.None));
         }
 
         private static int GetInt(Object o, string prop)
@@ -81,6 +86,26 @@ namespace Hanok.EditorTools
                     DrawProp(so, "blockSensorInputDuringCueVideos", "가이드 중 입력 잠금(끄면 조절 가능)");
                 }
                 so.ApplyModifiedProperties();
+            }
+
+            // ── 기둥: 흰색범위 hold 트리거 ───────────────────
+            if (_pillars.Count > 0)
+            {
+                EditorGUILayout.Space(8);
+                EditorGUILayout.LabelField("■ 기둥 망치 트리거  (흰색범위 유지 시간)", EditorStyles.boldLabel);
+                EditorGUILayout.LabelField("   기둥은 조절 횟수가 아니라, 고정가능(흰색) 범위에 이 시간만큼 머물면 망치 가이드가 뜸", EditorStyles.miniLabel);
+                foreach (var pl in _pillars)
+                {
+                    if (pl == null) continue;
+                    var so = new SerializedObject(pl);
+                    so.Update();
+                    using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                    {
+                        EditorGUILayout.LabelField(pl.gameObject.name, EditorStyles.boldLabel);
+                        DrawProp(so, "holdToTriggerHammer", "흰색 유지 → 망치 트리거(초)");
+                    }
+                    so.ApplyModifiedProperties();
+                }
             }
 
             // ── 가이드 영상 반복 ────────────────────────────

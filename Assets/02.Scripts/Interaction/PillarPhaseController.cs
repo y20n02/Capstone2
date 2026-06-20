@@ -78,6 +78,10 @@ public class PillarPhaseController : MonoBehaviour
     [Tooltip("적정 범위 최대 (이보다 길면 빨강)")]
     public float validMaxScaleY = 1.15f;
 
+    [Tooltip("길이 조절 후, 고정 가능한 범위(흰색)에 이 시간(초)만큼 머물면 망치 가이드가 뜬다. " +
+             "조절 횟수가 아니라 '흰색 유지 시간'으로 망치 단계를 트리거. (기둥 전용)")]
+    public float holdToTriggerHammer = 1.5f;
+
     // ── 스냅 설정 ─────────────────────────────────────────────────
     [Header("── 스냅 설정 ──")]
     public float snapRadius  = 5.0f;
@@ -178,7 +182,9 @@ public class PillarPhaseController : MonoBehaviour
     private bool  _twoHandTracking;
     private float _twoHandStartDist;
     private float _twoHandStartScaleY;
-    private int   _adjustCount;   // 양손 조절을 새로 잡은 횟수 (망치 가이드 단계 전환용)
+    private int   _adjustCount;   // 양손 조절을 새로 잡은 횟수 (최소 1회 조절 후에만 망치 hold 트리거 허용)
+    private float _validHoldTimer;     // 흰색(고정가능) 범위 연속 유지 시간
+    private bool  _hammerCueTriggered; // 망치 가이드 1회만 트리거되도록
 
     // 원래(씬 세팅) 첫 기둥 길이 — 망치 확정 후 복원용 (최초 진입 시 1회 캡처).
     private float _originalFirstScaleY = 1f;
@@ -225,6 +231,8 @@ public class PillarPhaseController : MonoBehaviour
         _waitingForPlaceRelease = false;
         _hammerHits.Clear();
         _adjustCount = 0;
+        _validHoldTimer = 0f;
+        _hammerCueTriggered = false;
         InitPillarPhase();
 
         if (waitForIntro)
@@ -343,6 +351,7 @@ public class PillarPhaseController : MonoBehaviour
             case Phase.ScalePhase:
                 BobPillar();
                 HandleTwoHandScale(leftHand, rightHand);
+                TickHammerCueHold();
                 TickHammer(leftHand, rightHand);
                 UpdateHeightFeedback();
                 break;
@@ -362,6 +371,32 @@ public class PillarPhaseController : MonoBehaviour
         if (firstPillar == null) return;
         float bob = Mathf.Sin(Time.time * bobSpeed) * bobAmount;
         firstPillar.localPosition = _firstOriginalLocalPos + Vector3.up * (floatHeightOffset + bob);
+    }
+
+    // ── ScalePhase: 흰색(고정가능) 범위에 일정 시간 머물면 망치 가이드 트리거 ──
+    //    조절 횟수가 아니라 '흰색 유지 시간'으로 망치 단계를 띄운다. 최소 1회 조절 후에만 작동.
+    void TickHammerCueHold()
+    {
+        if (_hammerCueTriggered) return;
+        if (_adjustCount < 1) { _validHoldTimer = 0f; return; }                       // 한 번도 조절 안 했으면 대기
+        if (hammerModeController != null && hammerModeController.IsHammerMode) return; // 이미 망치 모드면 무의미
+
+        if (IsHeightValid())
+        {
+            _validHoldTimer += Time.deltaTime;
+            if (_validHoldTimer >= holdToTriggerHammer)
+            {
+                _hammerCueTriggered = true;
+                Debug.Log($"[PillarPhase] 흰색 범위 {holdToTriggerHammer:F1}s 유지 → 망치 가이드 트리거");
+                // AdaptationHammerCue가 onScaleAdjusted(count>=triggerCount)로 시퀀스 시작.
+                // triggerCount와 무관하게 hold만으로 확실히 트리거되도록 큰 값 전달.
+                onScaleAdjusted?.Invoke(int.MaxValue);
+            }
+        }
+        else
+        {
+            _validHoldTimer = 0f;   // 흰색 벗어나면 리셋
+        }
     }
 
     // ── ScalePhase: 망치 3타 → 스케일 고정 ──────────────────────
@@ -707,8 +742,7 @@ public class PillarPhaseController : MonoBehaviour
             _twoHandTracking    = true;
             _twoHandStartDist   = dist;
             _twoHandStartScaleY = firstPillar.localScale.y;
-            _adjustCount++;
-            if (onScaleAdjusted != null) onScaleAdjusted.Invoke(_adjustCount);
+            _adjustCount++;   // 최소 1회 조절했음만 표시 — 망치 가이드 트리거는 흰색 hold(TickHammerCueHold)가 담당
             return;
         }
 
