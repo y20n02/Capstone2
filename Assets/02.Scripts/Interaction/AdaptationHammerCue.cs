@@ -61,6 +61,9 @@ namespace Hanok.Interaction
         public float fadeDuration = 0.4f;
         [Tooltip("단계 사이 짧은 간격(초).")]
         public float betweenHold = 0.1f;
+        [Tooltip("망치가 손에 등장(onEnterHammerMode)한 뒤 '내려쳐 확정' 스윙 UI가 뜨기까지의 딜레이(초). " +
+                 "망치가 손에 붙는 모습을 충분히 보여준 뒤 스윙 안내가 나오도록. 망치 날아오는 시간에 맞춰 조절.")]
+        public float hammerAttachDelay = 1.0f;
 
         [Header("Base")]
         [Tooltip("Legacy serialized option. MotionDemoVideo.playCount is no longer overridden here.")]
@@ -240,9 +243,11 @@ namespace Hanok.Interaction
             if (logTransitions) Debug.Log("[AdaptationHammerCue] Stage 2 (망치 소환)");
             yield return PlayClipOnce(summonClip, waitGroup, () => HammerOn);
 
-            // 3) 망치 등장 대기 (아직 안 떴으면)
+            // 3) 망치 등장 대기 (아직 안 떴으면) — 등장(onEnterHammerMode) 후 망치가 손에 '붙는' 모습을
+            //    충분히 보여준 다음에 스윙 안내가 뜨도록 hammerAttachDelay만큼 대기.
             while (!HammerOn) yield return null;
-            if (betweenHold > 0f) yield return new WaitForSeconds(betweenHold);
+            float attachWait = Mathf.Max(betweenHold, hammerAttachDelay);
+            if (attachWait > 0f) yield return new WaitForSeconds(attachWait);
 
             // 4) 망치질 — Hammer_swing + 스윙영상 1회 (3타 확정 onScaleLocked 시 조기 종료) → 같이 페이드아웃
             if (logTransitions) Debug.Log("[AdaptationHammerCue] Stage 3 (망치질)");
