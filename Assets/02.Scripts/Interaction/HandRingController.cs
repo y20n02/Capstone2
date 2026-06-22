@@ -1,6 +1,7 @@
 ﻿using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Video;
 using TMPro;
 
 /// <summary>
@@ -21,7 +22,7 @@ public class HandRingController : MonoBehaviour
     public Image[]          dotImages;
 
     [Header("화면 요소")]
-    public GameObject       idleScreen;    // intro_bg.png Image (대기 화면)
+    public GameObject       idleScreen;    // Image 또는 RawImage(VideoPlayer 출력) 대기 화면
     public GameObject       ringRoot;      // RingRoot — 512×512
     public TextMeshProUGUI  guideText;
     public TextMeshProUGUI  completeText;  // "Complete!" 완료 텍스트
@@ -120,10 +121,11 @@ public class HandRingController : MonoBehaviour
     IEnumerator TransitionToScan()
     {
         // 1. idle 화면 페이드 아웃
-        var idleImage = idleScreen != null ? idleScreen.GetComponent<Image>() : null;
-        if (idleImage != null)
-            yield return StartCoroutine(FadeGraphic(idleImage, 0f, idleFadeDuration));
+        var idleGraphic = idleScreen != null ? idleScreen.GetComponent<Graphic>() : null;
+        if (idleGraphic != null)
+            yield return StartCoroutine(FadeGraphic(idleGraphic, 0f, idleFadeDuration));
 
+        StopIdleVideo();
         SetActive(idleScreen, false);
 
         // 2. 짧은 딜레이 (어두운 배경만 보이는 순간)
@@ -148,10 +150,11 @@ public class HandRingController : MonoBehaviour
         // idle 이미지 알파 복원 (페이드 도중 리셋될 수 있으므로)
         if (idleScreen != null)
         {
-            var img = idleScreen.GetComponent<Image>();
-            if (img != null) { var c = img.color; c.a = 1f; img.color = c; }
+            var graphic = idleScreen.GetComponent<Graphic>();
+            if (graphic != null) { var c = graphic.color; c.a = 1f; graphic.color = c; }
         }
         SetActive(idleScreen, true);
+        PlayIdleVideo();
         SetActive(ringRoot, false);
         if (ringFill != null) ringFill.fillAmount = 0f;
         ResetDots();
@@ -319,6 +322,33 @@ public class HandRingController : MonoBehaviour
         }
         c.a = target;
         g.color = c;
+    }
+
+    void PlayIdleVideo()
+    {
+        if (idleScreen == null) return;
+        var player = idleScreen.GetComponent<VideoPlayer>();
+        if (player == null) return;
+
+        player.isLooping = true;
+        player.playOnAwake = true;
+        player.audioOutputMode = VideoAudioOutputMode.Direct;
+        if (player.audioTrackCount > 0)
+        {
+            player.EnableAudioTrack(0, true);
+            player.SetDirectAudioMute(0, false);
+            player.SetDirectAudioVolume(0, 1f);
+        }
+        if (!player.isPlaying)
+            player.Play();
+    }
+
+    void StopIdleVideo()
+    {
+        if (idleScreen == null) return;
+        var player = idleScreen.GetComponent<VideoPlayer>();
+        if (player != null && player.isPlaying)
+            player.Stop();
     }
 
     // ── Sprite 런타임 생성 ─────────────────────────────────

@@ -1010,12 +1010,15 @@ public class MaterialSelectController : MonoBehaviour
 
             if (hasOption)
             {
-                Sprite figmaOptionSprite = GetFigmaOptionSprite(cat.categoryName, cat.options[i].optionName);
-                Sprite stateSprite = GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, false);
-                thumbnailImages[i].sprite = stateSprite ?? figmaOptionSprite ?? GetOptionPreviewSprite(cat.options[i]);
-                thumbnailImages[i].color = (stateSprite != null || figmaOptionSprite != null) ? Color.white : GetOptionPreviewColor(cat.options[i]);
-                thumbnailImages[i].preserveAspect = stateSprite != null;
-                ApplyMaterialOptionImageSize(i, false, stateSprite != null);
+                bool isSumaksae = IsSumaksaeCategory(cat.categoryName);
+                Sprite figmaOptionSprite = isSumaksae ? null : GetFigmaOptionSprite(cat.categoryName, cat.options[i].optionName);
+                Sprite stateSprite = isSumaksae ? null : GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, false);
+                thumbnailImages[i].sprite = isSumaksae
+                    ? GetOptionPreviewSprite(cat.options[i])
+                    : stateSprite ?? figmaOptionSprite ?? GetOptionPreviewSprite(cat.options[i]);
+                thumbnailImages[i].color = (isSumaksae || stateSprite != null || figmaOptionSprite != null) ? Color.white : GetOptionPreviewColor(cat.options[i]);
+                thumbnailImages[i].preserveAspect = isSumaksae || stateSprite != null;
+                ApplyMaterialOptionImageSize(i, false, isSumaksae || stateSprite != null);
                 thumbnailButtons[i].gameObject.SetActive(true);
             }
             else
@@ -1073,10 +1076,11 @@ public class MaterialSelectController : MonoBehaviour
         ApplyMaterialToShowcase(cat.options[thumbnailIndex]);
         ApplyMaterialToActualTargetsOnPreview(cat, cat.options[thumbnailIndex]);
 
+        bool showSelectionMarker = !IsSumaksaeCategory(cat.categoryName);
         for (int i = 0; i < selectionMarkers.Length; i++)
         {
             if (selectionMarkers[i] != null)
-                selectionMarkers[i].SetActive(i == thumbnailIndex);
+                selectionMarkers[i].SetActive(showSelectionMarker && i == thumbnailIndex);
         }
         ApplyMaterialOptionSelectionSprites(cat, thumbnailIndex);
 
@@ -1206,9 +1210,11 @@ public class MaterialSelectController : MonoBehaviour
             if (cat.options == null || i >= cat.options.Length || cat.options[i] == null) continue;
 
             bool selected = i == selectedIndex;
-            Sprite sprite = GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, selected);
-            // 옵션 라벨(텍스트) 자리 PNG도 함께 swap (수막새 idle/selected)
-            ApplyOptionLabelSprite(i, cat.categoryName, cat.options[i].optionName, selected);
+            bool isSumaksae = IsSumaksaeCategory(cat.categoryName);
+            Sprite sprite = isSumaksae
+                ? GetOptionPreviewSprite(cat.options[i])
+                : GetMaterialOptionStateSprite(cat.categoryName, cat.options[i].optionName, selected);
+            ApplyOptionLabelSprite(i, cat.categoryName, cat.options[i].optionName, isSumaksae ? false : selected);
             if (sprite == null) continue;
 
             thumbnailImages[i].sprite = sprite;
@@ -1370,6 +1376,11 @@ public class MaterialSelectController : MonoBehaviour
         );
         TexturePreviewSprites[texture] = sprite;
         return sprite;
+    }
+
+    private static bool IsSumaksaeCategory(string categoryName)
+    {
+        return !string.IsNullOrEmpty(categoryName) && categoryName.Contains("수막새");
     }
 
     private static Sprite GetFigmaBackgroundSprite(string categoryName)

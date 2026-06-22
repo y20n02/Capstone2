@@ -68,6 +68,14 @@ public class BorrowedSceneryController : MonoBehaviour
     [Header("Genesis Burst (그림→풍경 빛 폭발)")]
     [Tooltip("그림 위치에서 큰 빛이 사방으로 폭발 — 그림이 풍경의 모체가 되는 효과")]
     public bool enableGenesisBurst = true;
+    [Tooltip("스냅 확정 직후 기존 코드 생성 버스트 대신 재생할 파티클 프리팹")]
+    public GameObject genesisParticlePrefab;
+    [Tooltip("스냅된 그림 정면으로 파티클을 살짝 띄워 생성할 거리")]
+    public float genesisParticleForwardOffset = 0.05f;
+    [Tooltip("생성한 스냅 파티클 자동 제거 시간. 0 이하이면 제거하지 않음")]
+    public float genesisParticleLifetime = 4f;
+    [Tooltip("생성한 스냅 파티클 크기 배율")]
+    [Range(0.1f, 2f)] public float genesisParticleScale = 1f;
 
     [Header("카메라 호흡 (생명감)")]
     [Tooltip("풍경 등장 후 카메라가 미세하게 호흡 (FOV 미세 sin)")]
@@ -293,36 +301,67 @@ public class BorrowedSceneryController : MonoBehaviour
     /// </summary>
     IEnumerator GenesisBurstAdvanced(Vector3 worldPos)
     {
-        // 메인 폭발 (큰 입자)
-        ParticleEffects.CreateBurst(worldPos, new ParticleEffects.BurstParams
+        if (genesisParticlePrefab == null)
         {
-            name = "GenesisCore",
-            count = 45,
-            duration = 0.15f,
-            particleLifetime = 2.2f,
-            speedMin = 1.5f, speedMax = 3.5f,
-            sizeMin = 0.08f, sizeMax = 0.18f,
-            shapeRadius = 0.05f,
-            gravity = -0.3f, // 살짝 떠오르는 느낌
-            color = new Color(2f, 1.5f, 0.7f, 1f), // HDR 황금 (Bloom 강하게 빛남)
-            shape = ParticleSystemShapeType.Sphere,
-            useTrail = false // trail 끔 (검은 선 방지)
-        });
-        // 부드러운 광휘 (느리고 큰 입자)
-        ParticleEffects.CreateBurst(worldPos, new ParticleEffects.BurstParams
+            // 메인 폭발 (큰 입자)
+            ParticleEffects.CreateBurst(worldPos, new ParticleEffects.BurstParams
+            {
+                name = "GenesisCore",
+                count = 45,
+                duration = 0.15f,
+                particleLifetime = 2.2f,
+                speedMin = 1.5f, speedMax = 3.5f,
+                sizeMin = 0.08f, sizeMax = 0.18f,
+                shapeRadius = 0.05f,
+                gravity = -0.3f,
+                color = new Color(2f, 1.5f, 0.7f, 1f),
+                shape = ParticleSystemShapeType.Sphere,
+                useTrail = false
+            });
+            // 부드러운 광휘 (느리고 큰 입자)
+            ParticleEffects.CreateBurst(worldPos, new ParticleEffects.BurstParams
+            {
+                name = "GenesisGlow",
+                count = 20,
+                duration = 0.2f,
+                particleLifetime = 3f,
+                speedMin = 0.3f, speedMax = 0.9f,
+                sizeMin = 0.15f, sizeMax = 0.35f,
+                shapeRadius = 0.1f,
+                gravity = -0.1f,
+                color = new Color(1.8f, 1.5f, 1.0f, 0.7f),
+                shape = ParticleSystemShapeType.Sphere,
+                useTrail = false
+            });
+            yield return null;
+            yield break;
+        }
+
+        Transform source = painting != null ? painting.transform : null;
+        Camera cam = feedbackCamera != null ? feedbackCamera : Camera.main;
+        Quaternion rotation = source != null
+            ? source.rotation
+            : (cam != null ? Quaternion.LookRotation(cam.transform.forward, cam.transform.up) : Quaternion.identity);
+        Vector3 spawnPos = worldPos;
+
+        if (source != null)
+            spawnPos -= source.forward * genesisParticleForwardOffset;
+
+        var fx = Instantiate(genesisParticlePrefab, spawnPos, rotation);
+        fx.name = genesisParticlePrefab.name + "_SnapBurst";
+        fx.transform.localScale *= genesisParticleScale;
+
+        foreach (var ps in fx.GetComponentsInChildren<ParticleSystem>(true))
         {
-            name = "GenesisGlow",
-            count = 20,
-            duration = 0.2f,
-            particleLifetime = 3f,
-            speedMin = 0.3f, speedMax = 0.9f,
-            sizeMin = 0.15f, sizeMax = 0.35f,
-            shapeRadius = 0.1f,
-            gravity = -0.1f,
-            color = new Color(1.8f, 1.5f, 1.0f, 0.7f),
-            shape = ParticleSystemShapeType.Sphere,
-            useTrail = false
-        });
+            var main = ps.main;
+            main.loop = false;
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            ps.Play(true);
+        }
+
+        if (genesisParticleLifetime > 0f)
+            Destroy(fx, genesisParticleLifetime);
+
         yield return null;
     }
 

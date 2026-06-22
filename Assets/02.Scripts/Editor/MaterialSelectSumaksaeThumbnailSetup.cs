@@ -5,19 +5,16 @@ using UnityEngine;
 
 /// <summary>
 /// Assigns hand-picked Sumaksae thumbnail sprites to the material selection UI.
-/// Put PNGs in Assets/09.Assets/UI/SumaksaeThumbnails with the expected names.
+/// Uses the same top-to-bottom order as the option rail in MaterialSelectController.
 /// </summary>
 public static class MaterialSelectSumaksaeThumbnailSetup
 {
     private const string CategoryName = "\uC218\uB9C9\uC0C8";
-    private const string YeonhwamunName = "\uC5F0\uD654\uBB38";
-    private const string BosanghwamunName = "\uBCF4\uC0C1\uD654\uBB38";
-    private const string DaewonsaName = "\uB300\uC6D0\uC0AC";
 
-    private const string Folder = "Assets/09.Assets/UI/SumaksaeThumbnails";
-    private const string YeonhwamunPath = Folder + "/sumaksae_yeonhwamun.png";
-    private const string BosanghwamunPath = Folder + "/sumaksae_bosanghwamun.png";
-    private const string DaewonsaPath = Folder + "/sumaksae_daewonsa.png";
+    private const string Folder = "Assets/06.UI/MaterialSelect/\uC218\uB9C9\uC0C8";
+    private const string YeonhwamunPath = Folder + "/\uC5F0\uD654\uBB38.png";
+    private const string YellowTilePath = Folder + "/\uD669\uAE30\uC640.png";
+    private const string BlueTilePath = Folder + "/\uCCAD\uAE30\uC640.png";
 
     [MenuItem("Tools/Hanok/Setup Material Select Sumaksae Thumbnails", priority = 56)]
     public static void Setup()
@@ -33,20 +30,22 @@ public static class MaterialSelectSumaksaeThumbnailSetup
         }
 
         Sprite yeonhwamun = LoadSprite(YeonhwamunPath);
-        Sprite bosanghwamun = LoadSprite(BosanghwamunPath);
-        Sprite daewonsa = LoadSprite(DaewonsaPath);
+        Sprite yellowTile = LoadSprite(YellowTilePath);
+        Sprite blueTile = LoadSprite(BlueTilePath);
 
-        if (yeonhwamun == null || bosanghwamun == null || daewonsa == null)
+        if (yeonhwamun == null || yellowTile == null || blueTile == null)
         {
             EditorUtility.DisplayDialog(
                 "Missing Sumaksae thumbnails",
                 "Put these PNG files in " + Folder + ":\n" +
-                "sumaksae_yeonhwamun.png\n" +
-                "sumaksae_bosanghwamun.png\n" +
-                "sumaksae_daewonsa.png",
+                "\uC5F0\uD654\uBB38.png\n" +
+                "\uD669\uAE30\uC640.png\n" +
+                "\uCCAD\uAE30\uC640.png",
                 "OK");
             return;
         }
+
+        Sprite[] sprites = { yeonhwamun, yellowTile, blueTile };
 
         Undo.RecordObject(controller, "Setup Sumaksae thumbnails");
 
@@ -56,9 +55,7 @@ public static class MaterialSelectSumaksaeThumbnailSetup
             if (category == null || category.categoryName != CategoryName || category.options == null)
                 continue;
 
-            changed |= AssignSprite(category, YeonhwamunName, yeonhwamun);
-            changed |= AssignSprite(category, BosanghwamunName, bosanghwamun);
-            changed |= AssignSprite(category, DaewonsaName, daewonsa);
+            changed |= AssignSpritesByRailOrder(category, sprites);
         }
 
         if (changed)
@@ -92,23 +89,28 @@ public static class MaterialSelectSumaksaeThumbnailSetup
         return AssetDatabase.LoadAssetAtPath<Sprite>(path);
     }
 
-    private static bool AssignSprite(
+    private static bool AssignSpritesByRailOrder(
         MaterialSelectController.MaterialCategory category,
-        string optionName,
-        Sprite sprite)
+        Sprite[] sprites)
     {
-        foreach (MaterialSelectController.MaterialOption option in category.options)
+        bool changed = false;
+        int count = Mathf.Min(category.options.Length, sprites.Length);
+
+        for (int i = 0; i < count; i++)
         {
-            if (option == null || option.optionName != optionName)
+            MaterialSelectController.MaterialOption option = category.options[i];
+            if (option == null)
                 continue;
 
-            option.sprite = sprite;
-            Debug.Log($"[MaterialSelectSumaksaeThumbnailSetup] {CategoryName}/{optionName} -> {sprite.name}");
-            return true;
+            option.sprite = sprites[i];
+            changed = true;
+            Debug.Log($"[MaterialSelectSumaksaeThumbnailSetup] {CategoryName}[{i}] {option.optionName} -> {sprites[i].name}");
         }
 
-        Debug.LogWarning($"[MaterialSelectSumaksaeThumbnailSetup] Option not found: {CategoryName}/{optionName}");
-        return false;
+        if (category.options.Length < sprites.Length)
+            Debug.LogWarning($"[MaterialSelectSumaksaeThumbnailSetup] Expected {sprites.Length} options, found {category.options.Length}.");
+
+        return changed;
     }
 }
 #endif

@@ -174,6 +174,7 @@ public class SeasonSwitcher : MonoBehaviour
     {
         if (windowFrame == null) return;
         if (!windowFrame.gameObject.activeSelf) windowFrame.gameObject.SetActive(true);
+        windowFrame.ignoreParentGroups = true;
         windowFrame.alpha = 0f;
         windowFrame.interactable = false;
         windowFrame.blocksRaycasts = false;
@@ -356,11 +357,20 @@ public class SeasonSwitcher : MonoBehaviour
     {
         if (logTransitions) Debug.Log($"[SeasonSwitcher] 그림 스냅 감지 → {season}");
 
+        var entry = FindEntry(season);
+        if (entry == null || entry.painting == null || entry.painting.CurrentState != PaintingFrame.State.Snapped)
+        {
+            if (logTransitions) Debug.LogWarning($"[SeasonSwitcher] {season} 스냅 확정 상태가 아니어서 WindowFrame 숨김을 건너뜀.");
+            return;
+        }
+
+        // 그림이 창틀과 맞았다는 Snapped 판정이 난 순간, 후속 가이드/연출 이벤트보다 먼저 숨긴다.
+        HideWindowFrameImmediately();
+
         // 1) 그 계절 그룹 ON (나머지 계절 OFF)
         ActivateSeason(season);
 
         // 2) 연출 — 파티클 + 그림 페이드아웃 + 배경(reveal 대상) 순차 등장
-        var entry = FindEntry(season);
         if (revealController != null && entry != null && entry.revealTargets != null && entry.revealTargets.Length > 0)
         {
             // 마지막에 교체할 plane: nothing 것은 끄고, 이 계절 것은 페이드인
@@ -373,13 +383,6 @@ public class SeasonSwitcher : MonoBehaviour
         {
             // 연출 대상 없으면 그림만 페이드아웃
             if (entry != null && entry.painting != null) entry.painting.BeginFadeOut();
-        }
-
-        // 2.5) 창틀(WindowFrame)을 스냅된 그림이 사라질 때 같이 페이드아웃
-        if (windowFrame != null && entry != null)
-        {
-            if (_windowFrameRoutine != null) StopCoroutine(_windowFrameRoutine);
-            _windowFrameRoutine = StartCoroutine(FadeOutWindowFrameWithPainting(entry.painting));
         }
 
         // 3) 나머지 계절 그림 숨김
@@ -485,27 +488,21 @@ public class SeasonSwitcher : MonoBehaviour
     // 창틀(WindowFrame) 페이드
     // ──────────────────────────────────────────
 
-    /// <summary>스냅된 그림이 실제로 사라지기 시작하면(BeginFadeOut) 창틀을 한번에(즉시) 제거.</summary>
-    IEnumerator FadeOutWindowFrameWithPainting(PaintingFrame snapped)
+    /// <summary>창틀(WindowFrame)을 현재 진행 중인 페이드와 무관하게 즉시 숨긴다.</summary>
+    void HideWindowFrameImmediately()
     {
-        if (windowFrame == null) yield break;
+        if (windowFrame == null) return;
 
-        // 연출 지연(postSnapHold 등) 후 그림이 BeginFadeOut() 되어 FadingOut 상태가 될 때까지 대기
-        float guard = 0f;
-        while (snapped != null
-               && snapped.CurrentState != PaintingFrame.State.FadingOut
-               && snapped.CurrentState != PaintingFrame.State.Done
-               && guard < 12f)
+        if (_windowFrameRoutine != null)
         {
-            guard += Time.deltaTime;
-            yield return null;
+            StopCoroutine(_windowFrameRoutine);
+            _windowFrameRoutine = null;
         }
 
-        // 그림이 사라지기 시작하는 순간 창틀은 서서히가 아니라 한번에(즉시) 사라진다.
+        windowFrame.ignoreParentGroups = true;
         windowFrame.alpha = 0f;
         windowFrame.interactable = false;
         windowFrame.blocksRaycasts = false;
-        _windowFrameRoutine = null;
     }
 
     /// <summary>CanvasGroup 알파를 from→to로 dur초 동안 보간.</summary>

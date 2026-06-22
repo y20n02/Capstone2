@@ -552,7 +552,10 @@ namespace Hanok.UI
         private bool IsRuntimeGuideBoxTarget(Transform target)
         {
             if (target == null || !target.gameObject.activeInHierarchy) return false;
-            if (!target.name.EndsWith("GuideBox")) return false;
+            // 가이드 영상 재생 중에는 말풍선(...GuideBox)뿐 아니라 페이즈 타이틀 헤더
+            // 배경(TitleBackground)도 같이 숨긴다(배경이 어두워질 때 같이 떠 보이는 문제 방지).
+            // 영상이 끝나면 _hiddenGuideBoxes 경로로 다시 복원된다.
+            if (!target.name.EndsWith("GuideBox") && target.name != "TitleBackground") return false;
             if (target == transform || transform.IsChildOf(target)) return false;
             return true;
         }
