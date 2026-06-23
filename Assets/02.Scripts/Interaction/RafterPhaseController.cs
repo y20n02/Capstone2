@@ -1,4 +1,5 @@
 using System.Collections;
+using Hanok.UI;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -50,6 +51,19 @@ namespace Hanok.Interaction
         [Tooltip("서까래 효과음 볼륨(1 초과면 증폭).")]
         public float rafterDropVolume = 1.5f;
 
+        [Header("Guide UI")]
+        [Tooltip("Rafter guide panel fader. If empty, the controller searches for RafterGuidePanel.")]
+        public GraphicGroupFader guideFader;
+
+        [Tooltip("Show the rafter guide when this phase becomes ready.")]
+        public bool showGuideOnEnable = true;
+
+        [Tooltip("Extra delay before showing the rafter guide after this phase starts.")]
+        public float guideShowDelay = 0.75f;
+
+        [Tooltip("Hide the rafter guide once the swipe starts.")]
+        public bool hideGuideOnSwipe = false;
+
         [Header("── Events ──")]
         [Tooltip("스와이프 감지되어 적층 시작 직후.")]
         public UnityEvent onStackStarted;
@@ -61,6 +75,8 @@ namespace Hanok.Interaction
         private enum Phase { Idle, WaitingForSwipe, Animating, Done }
         private Phase _phase = Phase.Idle;
         private Coroutine _enableSwipeRoutine;
+        private Coroutine _showGuideRoutine;
+        private bool _guideShown;
 
         void Awake()
         {
@@ -82,6 +98,7 @@ namespace Hanok.Interaction
             }
 
             _phase = Phase.Idle;
+            _guideShown = false;
 
             // 1) 서까래 준비 (위로 띄우기 + 비활성화)
             if (prepareOnEnable)
@@ -100,10 +117,22 @@ namespace Hanok.Interaction
 
             if (_enableSwipeRoutine != null) StopCoroutine(_enableSwipeRoutine);
             _enableSwipeRoutine = StartCoroutine(EnableSwipeAfterDelay());
+
+            PhaseIntroController.OnIntroFinished -= HandleIntroFinished;
+            PhaseIntroController.OnIntroFinished += HandleIntroFinished;
+
+            if (showGuideOnEnable)
+            {
+                HideGuideImmediate();
+                if (_showGuideRoutine != null) StopCoroutine(_showGuideRoutine);
+                _showGuideRoutine = StartCoroutine(ShowGuideWhenReady());
+            }
         }
 
         void OnDisable()
         {
+            PhaseIntroController.OnIntroFinished -= HandleIntroFinished;
+
             if (stackAnimator != null)
                 stackAnimator.OnStackAnimationComplete.RemoveListener(HandleAnimationComplete);
             if (swipeDetector != null)
@@ -116,6 +145,12 @@ namespace Hanok.Interaction
                 StopCoroutine(_enableSwipeRoutine);
                 _enableSwipeRoutine = null;
             }
+            if (_showGuideRoutine != null)
+            {
+                StopCoroutine(_showGuideRoutine);
+                _showGuideRoutine = null;
+            }
+            HideGuideImmediate();
         }
 
         IEnumerator EnableSwipeAfterDelay()
@@ -126,6 +161,18 @@ namespace Hanok.Interaction
             swipeDetector.enabled = true;
             _phase = Phase.WaitingForSwipe;
             Debug.Log("[RafterPhase] 스와이프 대기 중 — 손을 왼쪽 → 오른쪽으로 스와이프하세요.");
+        }
+
+        IEnumerator ShowGuideWhenReady()
+        {
+            if (guideShowDelay > 0f)
+                yield return new WaitForSeconds(guideShowDelay);
+
+            while (PhaseIntroController.IsIntroActive)
+                yield return null;
+
+            _showGuideRoutine = null;
+            ShowGuide();
         }
 
         void HandleSwipe()
@@ -140,8 +187,58 @@ namespace Hanok.Interaction
             if (rafterDropClip != null && rafterDropSound != null)
                 rafterDropSound.PlayOneShot(rafterDropClip, rafterDropVolume);
 
+            if (hideGuideOnSwipe)
+                ResolveGuideFader()?.FadeOut();
+
             onStackStarted?.Invoke();
             stackAnimator.PlayStackAnimation();
+        }
+
+        void HandleIntroFinished(ScenarioManager.ScenarioPhase phase)
+        {
+            if (phase == ScenarioManager.ScenarioPhase.Rafter && showGuideOnEnable)
+                ShowGuide();
+        }
+
+        void ShowGuide()
+        {
+            if (_guideShown) return;
+
+            GraphicGroupFader fader = ResolveGuideFader();
+            if (fader == null)
+            {
+                Debug.LogWarning("[RafterPhase] RafterGuidePanel fader not found.");
+                return;
+            }
+
+            fader.FadeIn();
+            _guideShown = true;
+        }
+
+        void HideGuideImmediate()
+        {
+            GraphicGroupFader fader = ResolveGuideFader();
+            if (fader == null) return;
+
+            fader.SetAlpha(0f);
+            _guideShown = false;
+        }
+
+        GraphicGroupFader ResolveGuideFader()
+        {
+            if (guideFader != null) return guideFader;
+
+            GraphicGroupFader[] faders = FindObjectsByType<GraphicGroupFader>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (GraphicGroupFader fader in faders)
+            {
+                if (fader != null && fader.name == "RafterGuidePanel")
+                {
+                    guideFader = fader;
+                    return guideFader;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>디버그용 — 립모션 없이 스와이프 강제 트리거.</summary>

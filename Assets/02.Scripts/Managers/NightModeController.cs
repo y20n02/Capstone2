@@ -26,6 +26,25 @@ namespace Hanok.Managers
     [DefaultExecutionOrder(-50)]
     public class NightModeController : MonoBehaviour
     {
+        [System.Serializable]
+        public class NamedLightTarget
+        {
+            public string lightName;
+            public Color nightColor = Color.white;
+            public float nightIntensity = 1f;
+        }
+
+        struct NamedLightState
+        {
+            public Light light;
+            public Color dayColor;
+            public float dayIntensity;
+            public Color fadeFromColor;
+            public float fadeFromIntensity;
+            public Color nightColor;
+            public float nightIntensity;
+        }
+
         [Header("자동 적용 (로테이션 오브젝트에 붙였을 때)")]
         [Tooltip("OnEnable 시 자동으로 밤 적용. (로테이션 페이즈 활성화 시 트리거)")]
         public bool applyOnEnable = true;
@@ -65,15 +84,20 @@ namespace Hanok.Managers
 
         [Header("Directional Light - main")]
         public Light mainLight;
-        [Tooltip("#78949D")]
-        public Color mainNightColor = new Color32(0x78, 0x94, 0x9D, 0xFF);
-        public float mainNightIntensity = 0.6f;
+        [Tooltip("night_light package final value")]
+        public Color mainNightColor = new Color(0.25f, 0.35f, 0.6f, 1f);
+        public float mainNightIntensity = 0.15f;
 
         [Header("Directional Light - sub")]
         public Light subLight;
-        [Tooltip("#EA73E4")]
-        public Color subNightColor = new Color32(0xEA, 0x73, 0xE4, 0xFF);
-        public float subNightIntensity = 0.3f;
+        [Tooltip("night_light package final value")]
+        public Color subNightColor = new Color(0.5f, 0.33031f, 0.09591186f, 0.5f);
+        public float subNightIntensity = 0.2f;
+
+        [Header("Additional Night Lights")]
+        [Tooltip("Optional named lights captured from the night_light package. Matching scene lights fade with the main night transition.")]
+        public bool applyNamedLightTargets = true;
+        public NamedLightTarget[] namedLightTargets = DefaultNamedLightTargets();
 
         [Header("Global Volume (Bloom)")]
         [Tooltip("Bloom 이 들어있는 Volume. 비우면 Bloom 조정 안 함.")]
@@ -84,9 +108,16 @@ namespace Hanok.Managers
 
         [Header("Fog")]
         public bool applyFog = true;
-        [Tooltip("#464646")]
-        public Color fogNightColor = new Color32(0x46, 0x46, 0x46, 0xFF);
+        [Tooltip("night_light package final value")]
+        public Color fogNightColor = new Color(0.05f, 0.07f, 0.15f, 1f);
         public float fogNightDensity = 0.001f;
+
+        [Header("Ambient")]
+        public bool applyAmbient = true;
+        public Color ambientNightSkyColor = new Color(0.08f, 0.1f, 0.18f, 1f);
+        public Color ambientNightEquatorColor = new Color(0.114f, 0.125f, 0.133f, 1f);
+        public Color ambientNightGroundColor = new Color(0.047f, 0.043f, 0.035f, 1f);
+        public float ambientNightIntensity = 1.16f;
 
         [Header("전환 (부드러운 페이드)")]
         [Tooltip("낮↔밤 전환 시간(초). 0이면 즉시 전환. 라이트 색/강도·Fog·Bloom이 이 시간에 걸쳐 보간됨.")]
@@ -97,6 +128,31 @@ namespace Hanok.Managers
         [Header("디버그")]
         public bool logTransitions = true;
 
+        static NamedLightTarget[] DefaultNamedLightTargets()
+        {
+            return new[]
+            {
+                new NamedLightTarget
+                {
+                    lightName = "Directional Light_suub2",
+                    nightColor = new Color(0.24842021f, 0.10524208f, 0.78039217f, 0.6509804f),
+                    nightIntensity = 0.09f
+                },
+                new NamedLightTarget
+                {
+                    lightName = "Directional Light_sub (1)",
+                    nightColor = new Color(0.5f, 0.33031f, 0.09591186f, 1f),
+                    nightIntensity = 0.49f
+                },
+                new NamedLightTarget
+                {
+                    lightName = "Directional Light_sub (2)",
+                    nightColor = new Color(0.5f, 0.33031f, 0.09591186f, 1f),
+                    nightIntensity = 0.002f
+                }
+            };
+        }
+
         Coroutine _fadeRoutine;
 
         // ── 캐시 (낮 복원용) ──
@@ -104,7 +160,10 @@ namespace Hanok.Managers
         Material _savedSkybox;
         Color _mainColor; float _mainIntensity;
         Color _subColor; float _subIntensity;
+        readonly System.Collections.Generic.List<NamedLightState> _namedLightStates = new System.Collections.Generic.List<NamedLightState>();
         bool _fogEnabled; Color _fogColor; float _fogDensity; FogMode _fogMode;
+        AmbientMode _ambientMode;
+        Color _ambientSkyColor; Color _ambientEquatorColor; Color _ambientGroundColor; float _ambientIntensity;
         float _bloomThreshold, _bloomIntensity, _bloomScatter;
         bool _bloomThOver, _bloomInOver, _bloomScOver;
         readonly System.Collections.Generic.List<GameObject> _disabledByUs = new System.Collections.Generic.List<GameObject>();
@@ -130,6 +189,7 @@ namespace Hanok.Managers
             _savedSkybox = RenderSettings.skybox;
             if (mainLight != null) { _mainColor = mainLight.color; _mainIntensity = mainLight.intensity; }
             if (subLight != null) { _subColor = subLight.color; _subIntensity = subLight.intensity; }
+            ResolveNamedLightTargets();
             if (applyFog)
             {
                 _fogEnabled = RenderSettings.fog;
@@ -137,6 +197,7 @@ namespace Hanok.Managers
                 _fogDensity = RenderSettings.fogDensity;
                 _fogMode = RenderSettings.fogMode;
             }
+            if (applyAmbient) CacheAmbient();
             CacheBloom();
 
             // 밤으로 페이드 (낮값 → 밤값)
@@ -181,6 +242,10 @@ namespace Hanok.Managers
             float siFrom = subLight != null ? subLight.intensity : 0f;
             Color fFrom = RenderSettings.fogColor;
             float fdFrom = RenderSettings.fogDensity;
+            Color aSkyFrom = RenderSettings.ambientSkyColor;
+            Color aEquatorFrom = RenderSettings.ambientEquatorColor;
+            Color aGroundFrom = RenderSettings.ambientGroundColor;
+            float aIntensityFrom = RenderSettings.ambientIntensity;
 
             Color mTo = toNight ? mainNightColor : _mainColor;
             float miTo = toNight ? mainNightIntensity : _mainIntensity;
@@ -188,6 +253,10 @@ namespace Hanok.Managers
             float siTo = toNight ? subNightIntensity : _subIntensity;
             Color fTo = toNight ? fogNightColor : _fogColor;
             float fdTo = toNight ? fogNightDensity : _fogDensity;
+            Color aSkyTo = toNight ? ambientNightSkyColor : _ambientSkyColor;
+            Color aEquatorTo = toNight ? ambientNightEquatorColor : _ambientEquatorColor;
+            Color aGroundTo = toNight ? ambientNightGroundColor : _ambientGroundColor;
+            float aIntensityTo = toNight ? ambientNightIntensity : _ambientIntensity;
 
             // Bloom 시작/끝
             float btFrom, biFrom, bsFrom;
@@ -218,6 +287,7 @@ namespace Hanok.Managers
             float skyDur = Mathf.Max(0.01f, skyboxBlendDuration);
             float lightDur = Mathf.Max(0.01f, transitionDuration);
             float total = Mathf.Max(lightDur, skyStart + skyDur);
+            CaptureNamedLightFadeStarts();
 
             bool swapTriggered = false;   // ray/연등 토글 + 연등 강하 시작 여부
             float t = 0f;
@@ -229,7 +299,9 @@ namespace Hanok.Managers
                 float kl = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / lightDur));
                 if (mainLight != null) { mainLight.color = Color.Lerp(mFrom, mTo, kl); mainLight.intensity = Mathf.Lerp(miFrom, miTo, kl); }
                 if (subLight != null) { subLight.color = Color.Lerp(sFrom, sTo, kl); subLight.intensity = Mathf.Lerp(siFrom, siTo, kl); }
+                ApplyNamedLightTargets(kl, toNight);
                 if (applyFog) { RenderSettings.fogColor = Color.Lerp(fFrom, fTo, kl); RenderSettings.fogDensity = Mathf.Lerp(fdFrom, fdTo, kl); }
+                if (applyAmbient) WriteAmbient(Color.Lerp(aSkyFrom, aSkyTo, kl), Color.Lerp(aEquatorFrom, aEquatorTo, kl), Color.Lerp(aGroundFrom, aGroundTo, kl), Mathf.Lerp(aIntensityFrom, aIntensityTo, kl));
                 WriteBloom(Mathf.Lerp(btFrom, btTo, kl), Mathf.Lerp(biFrom, biTo, kl), Mathf.Lerp(bsFrom, bsTo, kl));
 
                 // 2) 스카이박스 크로스페이드 (skyStart ~ skyStart+skyDur)
@@ -252,7 +324,9 @@ namespace Hanok.Managers
             // 최종 확정
             if (mainLight != null) { mainLight.color = mTo; mainLight.intensity = miTo; }
             if (subLight != null) { subLight.color = sTo; subLight.intensity = siTo; }
+            ApplyNamedLightTargets(1f, toNight);
             if (applyFog) { RenderSettings.fogColor = fTo; RenderSettings.fogDensity = fdTo; if (!toNight) RenderSettings.fog = _fogEnabled; }
+            if (applyAmbient) { WriteAmbient(aSkyTo, aEquatorTo, aGroundTo, aIntensityTo); if (!toNight) RenderSettings.ambientMode = _ambientMode; }
             WriteBloom(btTo, biTo, bsTo);
             if (useBlend && blendSkybox.HasProperty(blendProperty)) blendSkybox.SetFloat(blendProperty, blendTo);
             if (!toNight) RestoreBloomOverrideState();
@@ -270,7 +344,9 @@ namespace Hanok.Managers
             {
                 if (mainLight != null) { mainLight.color = mainNightColor; mainLight.intensity = mainNightIntensity; }
                 if (subLight != null) { subLight.color = subNightColor; subLight.intensity = subNightIntensity; }
+                ApplyNamedLightTargets(1f, true);
                 if (applyFog) { RenderSettings.fog = true; RenderSettings.fogColor = fogNightColor; RenderSettings.fogDensity = fogNightDensity; }
+                if (applyAmbient) WriteAmbient(ambientNightSkyColor, ambientNightEquatorColor, ambientNightGroundColor, ambientNightIntensity);
                 SetBloomOverride(true); WriteBloom(bloomThreshold, bloomIntensity, bloomScatter);
                 if (useBlend) { RenderSettings.skybox = blendSkybox; if (blendSkybox.HasProperty(blendProperty)) blendSkybox.SetFloat(blendProperty, 1f); }
                 SwapToNightObjects(useBlend);
@@ -279,7 +355,9 @@ namespace Hanok.Managers
             {
                 if (mainLight != null) { mainLight.color = _mainColor; mainLight.intensity = _mainIntensity; }
                 if (subLight != null) { subLight.color = _subColor; subLight.intensity = _subIntensity; }
+                ApplyNamedLightTargets(1f, false);
                 if (applyFog) { RenderSettings.fog = _fogEnabled; RenderSettings.fogColor = _fogColor; RenderSettings.fogDensity = _fogDensity; RenderSettings.fogMode = _fogMode; }
+                if (applyAmbient) { WriteAmbient(_ambientSkyColor, _ambientEquatorColor, _ambientGroundColor, _ambientIntensity); RenderSettings.ambientMode = _ambientMode; }
                 WriteBloom(_bloomThreshold, _bloomIntensity, _bloomScatter); RestoreBloomOverrideState();
                 if (useBlend && blendSkybox.HasProperty(blendProperty)) blendSkybox.SetFloat(blendProperty, 0f);
                 SwapToDayObjects(useBlend);
@@ -310,6 +388,89 @@ namespace Hanok.Managers
         }
 
         // ── 연등 강하 ──
+        void ResolveNamedLightTargets()
+        {
+            _namedLightStates.Clear();
+            if (!applyNamedLightTargets) return;
+
+            NamedLightTarget[] targets = (namedLightTargets != null && namedLightTargets.Length > 0)
+                ? namedLightTargets
+                : DefaultNamedLightTargets();
+            Light[] sceneLights = Resources.FindObjectsOfTypeAll<Light>();
+
+            foreach (NamedLightTarget target in targets)
+            {
+                if (target == null || string.IsNullOrEmpty(target.lightName)) continue;
+
+                foreach (Light light in sceneLights)
+                {
+                    if (light == null || light == mainLight || light == subLight) continue;
+                    if (!light.gameObject.scene.IsValid()) continue;
+                    if (light.name != target.lightName) continue;
+                    if (_namedLightStates.Exists(state => state.light == light)) continue;
+
+                    _namedLightStates.Add(new NamedLightState
+                    {
+                        light = light,
+                        dayColor = light.color,
+                        dayIntensity = light.intensity,
+                        fadeFromColor = light.color,
+                        fadeFromIntensity = light.intensity,
+                        nightColor = target.nightColor,
+                        nightIntensity = target.nightIntensity
+                    });
+                }
+            }
+        }
+
+        void CaptureNamedLightFadeStarts()
+        {
+            for (int i = 0; i < _namedLightStates.Count; i++)
+            {
+                NamedLightState state = _namedLightStates[i];
+                if (state.light != null)
+                {
+                    state.fadeFromColor = state.light.color;
+                    state.fadeFromIntensity = state.light.intensity;
+                    _namedLightStates[i] = state;
+                }
+            }
+        }
+
+        void ApplyNamedLightTargets(float progress, bool toNight)
+        {
+            if (!applyNamedLightTargets) return;
+
+            float k = Mathf.Clamp01(progress);
+            for (int i = 0; i < _namedLightStates.Count; i++)
+            {
+                NamedLightState state = _namedLightStates[i];
+                if (state.light == null) continue;
+
+                Color targetColor = toNight ? state.nightColor : state.dayColor;
+                float targetIntensity = toNight ? state.nightIntensity : state.dayIntensity;
+                state.light.color = Color.Lerp(state.fadeFromColor, targetColor, k);
+                state.light.intensity = Mathf.Lerp(state.fadeFromIntensity, targetIntensity, k);
+            }
+        }
+
+        void CacheAmbient()
+        {
+            _ambientMode = RenderSettings.ambientMode;
+            _ambientSkyColor = RenderSettings.ambientSkyColor;
+            _ambientEquatorColor = RenderSettings.ambientEquatorColor;
+            _ambientGroundColor = RenderSettings.ambientGroundColor;
+            _ambientIntensity = RenderSettings.ambientIntensity;
+        }
+
+        void WriteAmbient(Color sky, Color equator, Color ground, float intensity)
+        {
+            RenderSettings.ambientSkyColor = sky;
+            RenderSettings.ambientEquatorColor = equator;
+            RenderSettings.ambientGroundColor = ground;
+            RenderSettings.ambientIntensity = intensity;
+        }
+
         readonly System.Collections.Generic.Dictionary<Transform, Vector3> _lanternHome = new System.Collections.Generic.Dictionary<Transform, Vector3>();
         readonly System.Collections.Generic.List<Coroutine> _lanternRoutines = new System.Collections.Generic.List<Coroutine>();
 

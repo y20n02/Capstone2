@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Events;
 using System.Collections;
+using Hanok.UI;
 
 public class ButterflyPathLand : MonoBehaviour
 {
@@ -42,6 +43,14 @@ public class ButterflyPathLand : MonoBehaviour
     [Tooltip("나비장 모델이 등장한 직후 발화. NabijangGuidePanel의 GraphicGroupFader.FadeIn 등을 연결.")]
     public UnityEvent onNabijangAppeared;
 
+    [Header("Guide UI")]
+    [Tooltip("NabijangGuidePanel fader. If empty, this is found by name at runtime.")]
+    public GraphicGroupFader nabijangGuideBoxFader;
+    public bool hideGuideBoxUntilTransform = true;
+    public bool revealGuideBoxWhenParticleStarts = true;
+    [Tooltip("Extra delay after the particle starts before the Nabijang guide box fades in.")]
+    public float guideBoxRevealDelay = 0.5f;
+
     [Header("Sound Effects")]
     [Tooltip("효과음 재생용 AudioSource. 비우면 자동으로 추가됨.")]
     public AudioSource sfxAudioSource;
@@ -50,6 +59,26 @@ public class ButterflyPathLand : MonoBehaviour
     [Range(0f, 1f)]
     public float sfxVolume = 1f;
 
+    private bool _guideBoxRevealed;
+    private Coroutine _guideBoxRevealRoutine;
+
+
+    void OnEnable()
+    {
+        _guideBoxRevealed = false;
+        _guideBoxRevealRoutine = null;
+        if (hideGuideBoxUntilTransform)
+            SetNabijangGuideBoxAlpha(0f);
+    }
+
+    void OnDisable()
+    {
+        if (_guideBoxRevealRoutine != null)
+        {
+            StopCoroutine(_guideBoxRevealRoutine);
+            _guideBoxRevealRoutine = null;
+        }
+    }
 
     void Start()
     {
@@ -78,6 +107,9 @@ public class ButterflyPathLand : MonoBehaviour
 
         // Show the butterfly at the start.
         SetButterflyVisible(true);
+
+        if (hideGuideBoxUntilTransform)
+            SetNabijangGuideBoxAlpha(0f);
     }
 
     void Update()
@@ -161,6 +193,9 @@ public class ButterflyPathLand : MonoBehaviour
             glowParticle.transform.position = transform.position;
             glowParticle.Play();
 
+            if (revealGuideBoxWhenParticleStarts)
+                ScheduleNabijangGuideBoxReveal();
+
             // 파티클이 터지며 나비장으로 변신 — '나비 변신' 효과음.
             PlaySfx(transformClip);
 
@@ -223,6 +258,65 @@ public class ButterflyPathLand : MonoBehaviour
         if (clip != null && sfxAudioSource != null)
             sfxAudioSource.PlayOneShot(clip, sfxVolume);
     }
+
+    void RevealNabijangGuideBox()
+    {
+        if (_guideBoxRevealed) return;
+        _guideBoxRevealed = true;
+
+        GraphicGroupFader fader = ResolveNabijangGuideBoxFader();
+        if (fader != null)
+            fader.FadeIn();
+    }
+
+    void ScheduleNabijangGuideBoxReveal()
+    {
+        if (_guideBoxRevealed) return;
+
+        if (_guideBoxRevealRoutine != null)
+            StopCoroutine(_guideBoxRevealRoutine);
+
+        if (guideBoxRevealDelay <= 0f)
+        {
+            RevealNabijangGuideBox();
+            return;
+        }
+
+        _guideBoxRevealRoutine = StartCoroutine(RevealNabijangGuideBoxAfterDelay());
+    }
+
+    IEnumerator RevealNabijangGuideBoxAfterDelay()
+    {
+        yield return new WaitForSeconds(guideBoxRevealDelay);
+        _guideBoxRevealRoutine = null;
+        RevealNabijangGuideBox();
+    }
+
+    void SetNabijangGuideBoxAlpha(float alpha)
+    {
+        GraphicGroupFader fader = ResolveNabijangGuideBoxFader();
+        if (fader != null)
+            fader.SetAlpha(alpha);
+    }
+
+    GraphicGroupFader ResolveNabijangGuideBoxFader()
+    {
+        if (nabijangGuideBoxFader != null)
+            return nabijangGuideBoxFader;
+
+        var faders = FindObjectsByType<GraphicGroupFader>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (var fader in faders)
+        {
+            if (fader != null && fader.gameObject.name == "NabijangGuidePanel")
+            {
+                nabijangGuideBoxFader = fader;
+                return nabijangGuideBoxFader;
+            }
+        }
+
+        return null;
+    }
+
     IEnumerator AdvanceAfterDelay()
     {
         yield return new WaitForSeconds(advanceDelayAfterNabijang);
