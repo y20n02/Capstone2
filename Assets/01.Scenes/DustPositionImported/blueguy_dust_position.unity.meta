@@ -1,0 +1,16 @@
+﻿fileFormatVersion: 2
+guid: 508731c7d87e4ef4afaf7adfd54aca7c
+timeCreated: 1517421346
+licenseType: Store
+DefaultImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 109031
+  packageName: Effect textures and prefabs
+  packageVersion: 1.0
+  assetPath: Assets/EffectTexturesAndPrefabs/Scenes/blueguy.unity
+  uploadId: 228336

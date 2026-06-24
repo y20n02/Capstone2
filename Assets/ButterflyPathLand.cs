@@ -17,6 +17,15 @@ public class ButterflyPathLand : MonoBehaviour
     [Header("Landing Effect")]
     public ParticleSystem glowParticle;
 
+    [Tooltip("Prefab particle used when the butterfly transforms into Nabijang. If empty, it is loaded from Resources.")]
+    public ParticleSystem glowParticlePrefab;
+
+    [Tooltip("Resources path for the Nabijang transform particle prefab.")]
+    public string glowParticleResourcePath = "Nabijang/Butterfly_Glow_Particle1";
+
+    [Tooltip("Seconds before a spawned transform particle instance is destroyed.")]
+    public float spawnedParticleDestroyDelay = 6f;
+
     [Tooltip("Delay after landing before the particle effect starts.")]
     public float particleDelay = 1.0f;
 
@@ -61,6 +70,7 @@ public class ButterflyPathLand : MonoBehaviour
 
     private bool _guideBoxRevealed;
     private Coroutine _guideBoxRevealRoutine;
+    private ParticleSystem _loadedGlowParticlePrefab;
 
 
     void OnEnable()
@@ -188,11 +198,9 @@ public class ButterflyPathLand : MonoBehaviour
     {
         yield return new WaitForSeconds(particleDelay);
 
-        if (glowParticle != null)
+        ParticleSystem playedParticle = PlayTransformParticle();
+        if (playedParticle != null)
         {
-            glowParticle.transform.position = transform.position;
-            glowParticle.Play();
-
             if (revealGuideBoxWhenParticleStarts)
                 ScheduleNabijangGuideBoxReveal();
 
@@ -202,6 +210,52 @@ public class ButterflyPathLand : MonoBehaviour
             // 변신하는 순간 배경음(BGM)을 잠깐 줄였다가 원래 볼륨으로 복귀시킨다(덕킹).
             BGMManager.Instance?.DuckMomentary();
         }
+    }
+
+    ParticleSystem PlayTransformParticle()
+    {
+        ParticleSystem prefab = ResolveGlowParticlePrefab();
+        if (prefab != null)
+        {
+            ParticleSystem spawned = Instantiate(prefab, transform.position, prefab.transform.rotation);
+            spawned.name = prefab.name;
+            spawned.transform.localScale = prefab.transform.localScale;
+            spawned.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            spawned.Play(true);
+            Destroy(spawned.gameObject, Mathf.Max(0.1f, spawnedParticleDestroyDelay));
+            return spawned;
+        }
+
+        if (glowParticle == null)
+            return null;
+
+        glowParticle.transform.position = transform.position;
+        glowParticle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        glowParticle.Play(true);
+        return glowParticle;
+    }
+
+    ParticleSystem ResolveGlowParticlePrefab()
+    {
+        if (glowParticlePrefab != null)
+            return glowParticlePrefab;
+
+        if (_loadedGlowParticlePrefab != null)
+            return _loadedGlowParticlePrefab;
+
+        string path = string.IsNullOrWhiteSpace(glowParticleResourcePath)
+            ? "Nabijang/Butterfly_Glow_Particle1"
+            : glowParticleResourcePath;
+
+        _loadedGlowParticlePrefab = Resources.Load<ParticleSystem>(path);
+        if (_loadedGlowParticlePrefab != null)
+            return _loadedGlowParticlePrefab;
+
+        GameObject prefabObject = Resources.Load<GameObject>(path);
+        if (prefabObject != null)
+            _loadedGlowParticlePrefab = prefabObject.GetComponentInChildren<ParticleSystem>(true);
+
+        return _loadedGlowParticlePrefab;
     }
 
     IEnumerator DisappearButterflyAndShowNabijang()
