@@ -498,13 +498,18 @@ public class MaterialSelectController : MonoBehaviour
         if (string.IsNullOrEmpty(assetPath))
             return null;
 
+        string materialName = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+
 #if UNITY_EDITOR
         Material editorMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>(assetPath);
         if (editorMaterial != null)
             return editorMaterial;
 #endif
 
-        string materialName = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+        Material resourceMaterial = Resources.Load<Material>($"LinkedSumaksaeMaterials/{materialName}");
+        if (resourceMaterial != null)
+            return resourceMaterial;
+
         Material[] loadedMaterials = Resources.FindObjectsOfTypeAll<Material>();
         foreach (Material material in loadedMaterials)
         {
