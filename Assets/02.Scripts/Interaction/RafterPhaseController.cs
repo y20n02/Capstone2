@@ -2,6 +2,7 @@ using System.Collections;
 using Hanok.UI;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.UI;
 
 namespace Hanok.Interaction
 {
@@ -64,6 +65,12 @@ namespace Hanok.Interaction
         [Tooltip("Hide the rafter guide once the swipe starts.")]
         public bool hideGuideOnSwipe = false;
 
+        [Tooltip("Guide elements that stay hidden until the rafter swipe is detected, e.g. GuideBox and GuideConnector.")]
+        public Transform[] revealGuideOnSwipeRoots;
+
+        [Tooltip("Fade duration for the guide elements revealed after swipe.")]
+        public float revealGuideOnSwipeDuration = 0.6f;
+
         [Header("── Events ──")]
         [Tooltip("스와이프 감지되어 적층 시작 직후.")]
         public UnityEvent onStackStarted;
@@ -76,6 +83,7 @@ namespace Hanok.Interaction
         private Phase _phase = Phase.Idle;
         private Coroutine _enableSwipeRoutine;
         private Coroutine _showGuideRoutine;
+        private Coroutine _revealGuideRoutine;
         private bool _guideShown;
 
         void Awake()
@@ -99,6 +107,7 @@ namespace Hanok.Interaction
 
             _phase = Phase.Idle;
             _guideShown = false;
+            HideSwipeGuideElementsImmediate();
 
             // 1) 서까래 준비 (위로 띄우기 + 비활성화)
             if (prepareOnEnable)
@@ -150,7 +159,13 @@ namespace Hanok.Interaction
                 StopCoroutine(_showGuideRoutine);
                 _showGuideRoutine = null;
             }
+            if (_revealGuideRoutine != null)
+            {
+                StopCoroutine(_revealGuideRoutine);
+                _revealGuideRoutine = null;
+            }
             HideGuideImmediate();
+            HideSwipeGuideElementsImmediate();
         }
 
         IEnumerator EnableSwipeAfterDelay()
@@ -189,6 +204,8 @@ namespace Hanok.Interaction
 
             if (hideGuideOnSwipe)
                 ResolveGuideFader()?.FadeOut();
+            else
+                FadeInSwipeGuideElements();
 
             onStackStarted?.Invoke();
             stackAnimator.PlayStackAnimation();
@@ -222,6 +239,134 @@ namespace Hanok.Interaction
 
             fader.SetAlpha(0f);
             _guideShown = false;
+        }
+
+        void HideSwipeGuideElementsImmediate()
+        {
+            SetSwipeGuideElementsAlpha(0f);
+        }
+
+        void FadeInSwipeGuideElements()
+        {
+            if (revealGuideOnSwipeRoots == null || revealGuideOnSwipeRoots.Length == 0) return;
+            if (_revealGuideRoutine != null) StopCoroutine(_revealGuideRoutine);
+            _revealGuideRoutine = StartCoroutine(FadeSwipeGuideElements(1f));
+        }
+
+        IEnumerator FadeSwipeGuideElements(float target)
+        {
+            System.Collections.Generic.List<Graphic> graphics = CollectSwipeGuideGraphics();
+            System.Collections.Generic.List<CanvasGroup> groups = CollectSwipeGuideCanvasGroups();
+            if (graphics.Count == 0 && groups.Count == 0)
+            {
+                _revealGuideRoutine = null;
+                yield break;
+            }
+
+            SetSwipeGuideRootsActive(true);
+
+            float[] graphicStarts = new float[graphics.Count];
+            for (int i = 0; i < graphics.Count; i++)
+                graphicStarts[i] = graphics[i] != null ? graphics[i].color.a : 0f;
+
+            float[] groupStarts = new float[groups.Count];
+            for (int i = 0; i < groups.Count; i++)
+                groupStarts[i] = groups[i] != null ? groups[i].alpha : 0f;
+
+            float elapsed = 0f;
+            float duration = Mathf.Max(0.001f, revealGuideOnSwipeDuration);
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float k = Mathf.Clamp01(elapsed / duration);
+                ApplySwipeGuideAlpha(graphics, graphicStarts, groups, groupStarts, target, k);
+                yield return null;
+            }
+
+            SetSwipeGuideElementsAlpha(target);
+            _revealGuideRoutine = null;
+        }
+
+        void SetSwipeGuideElementsAlpha(float alpha)
+        {
+            float target = Mathf.Clamp01(alpha);
+            if (target > 0.001f) SetSwipeGuideRootsActive(true);
+
+            System.Collections.Generic.List<Graphic> graphics = CollectSwipeGuideGraphics();
+            System.Collections.Generic.List<CanvasGroup> groups = CollectSwipeGuideCanvasGroups();
+            for (int i = 0; i < graphics.Count; i++)
+            {
+                Graphic graphic = graphics[i];
+                if (graphic == null) continue;
+                Color color = graphic.color;
+                color.a = target;
+                graphic.color = color;
+            }
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                CanvasGroup group = groups[i];
+                if (group != null) group.alpha = target;
+            }
+        }
+
+        void ApplySwipeGuideAlpha(System.Collections.Generic.List<Graphic> graphics, float[] graphicStarts,
+            System.Collections.Generic.List<CanvasGroup> groups, float[] groupStarts, float target, float progress)
+        {
+            for (int i = 0; i < graphics.Count; i++)
+            {
+                Graphic graphic = graphics[i];
+                if (graphic == null) continue;
+                Color color = graphic.color;
+                color.a = Mathf.Lerp(graphicStarts[i], target, progress);
+                graphic.color = color;
+            }
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                CanvasGroup group = groups[i];
+                if (group != null) group.alpha = Mathf.Lerp(groupStarts[i], target, progress);
+            }
+        }
+
+        System.Collections.Generic.List<Graphic> CollectSwipeGuideGraphics()
+        {
+            var graphics = new System.Collections.Generic.List<Graphic>();
+            if (revealGuideOnSwipeRoots == null) return graphics;
+
+            foreach (Transform root in revealGuideOnSwipeRoots)
+            {
+                if (root == null) continue;
+                graphics.AddRange(root.GetComponentsInChildren<Graphic>(true));
+            }
+
+            return graphics;
+        }
+
+        System.Collections.Generic.List<CanvasGroup> CollectSwipeGuideCanvasGroups()
+        {
+            var groups = new System.Collections.Generic.List<CanvasGroup>();
+            if (revealGuideOnSwipeRoots == null) return groups;
+
+            foreach (Transform root in revealGuideOnSwipeRoots)
+            {
+                if (root == null) continue;
+                foreach (CanvasGroup group in root.GetComponentsInChildren<CanvasGroup>(true))
+                {
+                    if (group != null && !groups.Contains(group)) groups.Add(group);
+                }
+            }
+
+            return groups;
+        }
+
+        void SetSwipeGuideRootsActive(bool active)
+        {
+            if (revealGuideOnSwipeRoots == null) return;
+            foreach (Transform root in revealGuideOnSwipeRoots)
+            {
+                if (root != null) root.gameObject.SetActive(active);
+            }
         }
 
         GraphicGroupFader ResolveGuideFader()

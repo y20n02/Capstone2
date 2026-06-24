@@ -11,7 +11,7 @@ using UnityEngine;
 ///                                   DuckMomentary()로 볼륨을 잠깐 낮췄다가 원래 볼륨으로 복귀.
 ///  · Marudori(상량식) 동안        → 기존 BGM을 짧게 페이드아웃하고 상량식 BGM을 작게 페이드인.
 ///                                   페이즈를 벗어나면 메인 BGM을 원래 크기로 페이드인 복귀.
-///  · BorrowedScenery(차경) 진입   → 차경 BGM으로 교체(페이드아웃→페이드인)
+///  · BorrowedScenery(차경) 진입   → 옵션에 따라 차경 BGM으로 교체하거나 현재 BGM을 정지
 ///
 /// 그 밖에 자동적층(대들보·소로 등) 구간 동안 배경음을 살짝 낮추는 DuckEnter()/DuckExit()를 제공한다.
 ///
@@ -72,6 +72,8 @@ public class BGMManager : MonoBehaviour
     public ScenarioManager.ScenarioPhase ceremonyPhase = ScenarioManager.ScenarioPhase.Marudori;
     [Tooltip("이 페이즈 진입 시 차경 BGM으로 교체.")]
     public ScenarioManager.ScenarioPhase borrowedBgmPhase = ScenarioManager.ScenarioPhase.BorrowedScenery;
+    [Tooltip("OFF면 차경(BorrowedScenery) 페이즈 진입 시 차경 BGM을 재생하지 않고 현재 BGM을 페이드아웃 후 정지한다.")]
+    public bool playBorrowedSceneryBgm = true;
 
     [Header("── 디버그 ──")]
     public bool logTransitions = true;
@@ -100,8 +102,10 @@ public class BGMManager : MonoBehaviour
 
     private void HandlePhaseChanged(ScenarioManager.ScenarioPhase phase)
     {
+        bool enteringBorrowedWithoutBgm = phase == borrowedBgmPhase && !playBorrowedSceneryBgm;
+
         // 상량식 페이즈에서 빠져나오면 메인 BGM을 원래 크기로 복귀.
-        if (_hasPrev && _prevPhase == ceremonyPhase && phase != ceremonyPhase && ceremonyBgm != null)
+        if (_hasPrev && _prevPhase == ceremonyPhase && phase != ceremonyPhase && ceremonyBgm != null && !enteringBorrowedWithoutBgm)
         {
             if (logTransitions) Debug.Log("[BGMManager] 상량식 종료 → 메인 BGM 복귀(페이드인)");
             PlayBgm(mainBgm, fadeInDuration, bgmVolume);
@@ -128,8 +132,16 @@ public class BGMManager : MonoBehaviour
         }
         else if (phase == borrowedBgmPhase)
         {
-            if (logTransitions) Debug.Log("[BGMManager] 차경 BGM으로 교체(페이드)");
-            PlayBgm(borrowedBgm, fadeInDuration, bgmVolume);
+            if (playBorrowedSceneryBgm && borrowedBgm != null)
+            {
+                if (logTransitions) Debug.Log("[BGMManager] 차경 BGM으로 교체(페이드)");
+                PlayBgm(borrowedBgm, fadeInDuration, bgmVolume);
+            }
+            else
+            {
+                if (logTransitions) Debug.Log("[BGMManager] 차경 BGM 비활성화 → 현재 BGM 정지(페이드아웃)");
+                StopBgm(fadeOutDuration);
+            }
         }
 
         _prevPhase = phase;
@@ -147,6 +159,14 @@ public class BGMManager : MonoBehaviour
         if (clip == null) return;
         _activeVolume = Mathf.Clamp01(targetVolume);
         StartFade(SwapAndFadeIn(clip, fadeIn, _activeVolume));
+    }
+
+    /// <summary>현재 BGM을 페이드아웃 후 정지한다.</summary>
+    public void StopBgm(float fadeOut)
+    {
+        if (_src == null) return;
+        _activeVolume = bgmVolume;
+        StartFade(FadeOutAndStop(fadeOut));
     }
 
     /// <summary>
@@ -195,6 +215,17 @@ public class BGMManager : MonoBehaviour
         if (!_src.isPlaying) { _src.volume = 0f; _src.Play(); }
 
         yield return Fade(_src.volume, targetVolume, fadeIn);
+        _fade = null;
+    }
+
+    private IEnumerator FadeOutAndStop(float fadeOut)
+    {
+        if (_src.isPlaying && _src.volume > 0.001f)
+            yield return Fade(_src.volume, 0f, fadeOut);
+
+        _src.Stop();
+        _src.clip = null;
+        _src.volume = 0f;
         _fade = null;
     }
 

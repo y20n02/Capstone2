@@ -45,6 +45,28 @@ namespace Hanok.Managers
             public float nightIntensity;
         }
 
+        struct NightSurfaceState
+        {
+            public Renderer renderer;
+            public bool dayGameObjectActive;
+            public bool dayRendererEnabled;
+            public Material[] daySharedMaterials;
+            public Material[] runtimeMaterials;
+            public Color[] dayBaseColors;
+            public Color[] dayEmissionColors;
+            public Color[] nightBaseColors;
+            public Color[] nightEmissionColors;
+        }
+
+        struct AdditionalNightLightState
+        {
+            public Light light;
+            public bool dayEnabled;
+            public float dayIntensity;
+            public float fadeFromIntensity;
+            public float nightIntensity;
+        }
+
         [Header("자동 적용 (로테이션 오브젝트에 붙였을 때)")]
         [Tooltip("OnEnable 시 자동으로 밤 적용. (로테이션 페이즈 활성화 시 트리거)")]
         public bool applyOnEnable = true;
@@ -98,6 +120,21 @@ namespace Hanok.Managers
         [Tooltip("Optional named lights captured from the night_light package. Matching scene lights fade with the main night transition.")]
         public bool applyNamedLightTargets = true;
         public NamedLightTarget[] namedLightTargets = DefaultNamedLightTargets();
+
+        [Header("Night Surface Material")]
+        [Tooltip("Selected hanji renderers fade toward this material during the night transition.")]
+        public bool applyNightSurfaceMaterials = true;
+        public Material nightSurfaceMaterial;
+        public Renderer[] nightSurfaceRenderers;
+        public string[] nightSurfaceObjectNames = DefaultNightSurfaceObjectNames();
+        [Range(0f, 1f)] public float nightSurfaceStartProgress = 0f;
+        [Range(0f, 1f)] public float nightSurfaceEndProgress = 1f;
+
+        [Header("Additional Night Light Root")]
+        [Tooltip("Imported night_light lighting group. It stays inactive by day and fades in during the night transition.")]
+        public GameObject additionalNightLightRoot;
+        public string additionalNightLightRootName = "밤라이팅추가";
+        public bool fadeAdditionalNightLightRoot = true;
 
         [Header("Global Volume (Bloom)")]
         [Tooltip("Bloom 이 들어있는 Volume. 비우면 Bloom 조정 안 함.")]
@@ -153,6 +190,24 @@ namespace Hanok.Managers
             };
         }
 
+        static string[] DefaultNightSurfaceObjectNames()
+        {
+            return new[]
+            {
+                "한지",
+                "한지 (1)",
+                "한지 (2)",
+                "한지 (5)",
+                "한지 (6)",
+                "한지 (7)",
+                "한지 (8)",
+                "한지 (9)",
+                "한지 (10)",
+                "한지 (11)",
+                "한지 (12)"
+            };
+        }
+
         Coroutine _fadeRoutine;
 
         // ── 캐시 (낮 복원용) ──
@@ -161,6 +216,9 @@ namespace Hanok.Managers
         Color _mainColor; float _mainIntensity;
         Color _subColor; float _subIntensity;
         readonly System.Collections.Generic.List<NamedLightState> _namedLightStates = new System.Collections.Generic.List<NamedLightState>();
+        readonly System.Collections.Generic.List<NightSurfaceState> _nightSurfaceStates = new System.Collections.Generic.List<NightSurfaceState>();
+        readonly System.Collections.Generic.List<AdditionalNightLightState> _additionalNightLightStates = new System.Collections.Generic.List<AdditionalNightLightState>();
+        bool _additionalNightRootWasActive;
         bool _fogEnabled; Color _fogColor; float _fogDensity; FogMode _fogMode;
         AmbientMode _ambientMode;
         Color _ambientSkyColor; Color _ambientEquatorColor; Color _ambientGroundColor; float _ambientIntensity;
@@ -190,6 +248,8 @@ namespace Hanok.Managers
             if (mainLight != null) { _mainColor = mainLight.color; _mainIntensity = mainLight.intensity; }
             if (subLight != null) { _subColor = subLight.color; _subIntensity = subLight.intensity; }
             ResolveNamedLightTargets();
+            PrepareNightSurfaceMaterials();
+            PrepareAdditionalNightLights();
             if (applyFog)
             {
                 _fogEnabled = RenderSettings.fog;
@@ -288,6 +348,7 @@ namespace Hanok.Managers
             float lightDur = Mathf.Max(0.01f, transitionDuration);
             float total = Mathf.Max(lightDur, skyStart + skyDur);
             CaptureNamedLightFadeStarts();
+            CaptureAdditionalNightLightFadeStarts();
 
             bool swapTriggered = false;   // ray/연등 토글 + 연등 강하 시작 여부
             float t = 0f;
@@ -300,6 +361,8 @@ namespace Hanok.Managers
                 if (mainLight != null) { mainLight.color = Color.Lerp(mFrom, mTo, kl); mainLight.intensity = Mathf.Lerp(miFrom, miTo, kl); }
                 if (subLight != null) { subLight.color = Color.Lerp(sFrom, sTo, kl); subLight.intensity = Mathf.Lerp(siFrom, siTo, kl); }
                 ApplyNamedLightTargets(kl, toNight);
+                ApplyNightSurfaceMaterials(kl, toNight);
+                ApplyAdditionalNightLights(kl, toNight);
                 if (applyFog) { RenderSettings.fogColor = Color.Lerp(fFrom, fTo, kl); RenderSettings.fogDensity = Mathf.Lerp(fdFrom, fdTo, kl); }
                 if (applyAmbient) WriteAmbient(Color.Lerp(aSkyFrom, aSkyTo, kl), Color.Lerp(aEquatorFrom, aEquatorTo, kl), Color.Lerp(aGroundFrom, aGroundTo, kl), Mathf.Lerp(aIntensityFrom, aIntensityTo, kl));
                 WriteBloom(Mathf.Lerp(btFrom, btTo, kl), Mathf.Lerp(biFrom, biTo, kl), Mathf.Lerp(bsFrom, bsTo, kl));
@@ -325,6 +388,8 @@ namespace Hanok.Managers
             if (mainLight != null) { mainLight.color = mTo; mainLight.intensity = miTo; }
             if (subLight != null) { subLight.color = sTo; subLight.intensity = siTo; }
             ApplyNamedLightTargets(1f, toNight);
+            ApplyNightSurfaceMaterials(1f, toNight);
+            ApplyAdditionalNightLights(1f, toNight);
             if (applyFog) { RenderSettings.fogColor = fTo; RenderSettings.fogDensity = fdTo; if (!toNight) RenderSettings.fog = _fogEnabled; }
             if (applyAmbient) { WriteAmbient(aSkyTo, aEquatorTo, aGroundTo, aIntensityTo); if (!toNight) RenderSettings.ambientMode = _ambientMode; }
             WriteBloom(btTo, biTo, bsTo);
@@ -333,6 +398,8 @@ namespace Hanok.Managers
             if (!swapTriggered) { if (toNight) SwapToNightObjects(useBlend); else SwapToDayObjects(useBlend); }
             // 낮 복원 + 블렌드 모드면 원래 낮 스카이박스로 되돌림 (정리)
             if (!toNight && useBlend) RenderSettings.skybox = _savedSkybox;
+            CompleteAdditionalNightLightTransition(toNight);
+            if (!toNight) RestoreNightSurfaceMaterials();
             _fadeRoutine = null;
         }
 
@@ -345,6 +412,8 @@ namespace Hanok.Managers
                 if (mainLight != null) { mainLight.color = mainNightColor; mainLight.intensity = mainNightIntensity; }
                 if (subLight != null) { subLight.color = subNightColor; subLight.intensity = subNightIntensity; }
                 ApplyNamedLightTargets(1f, true);
+                ApplyNightSurfaceMaterials(1f, true);
+                ApplyAdditionalNightLights(1f, true);
                 if (applyFog) { RenderSettings.fog = true; RenderSettings.fogColor = fogNightColor; RenderSettings.fogDensity = fogNightDensity; }
                 if (applyAmbient) WriteAmbient(ambientNightSkyColor, ambientNightEquatorColor, ambientNightGroundColor, ambientNightIntensity);
                 SetBloomOverride(true); WriteBloom(bloomThreshold, bloomIntensity, bloomScatter);
@@ -356,6 +425,8 @@ namespace Hanok.Managers
                 if (mainLight != null) { mainLight.color = _mainColor; mainLight.intensity = _mainIntensity; }
                 if (subLight != null) { subLight.color = _subColor; subLight.intensity = _subIntensity; }
                 ApplyNamedLightTargets(1f, false);
+                ApplyNightSurfaceMaterials(1f, false);
+                ApplyAdditionalNightLights(1f, false);
                 if (applyFog) { RenderSettings.fog = _fogEnabled; RenderSettings.fogColor = _fogColor; RenderSettings.fogDensity = _fogDensity; RenderSettings.fogMode = _fogMode; }
                 if (applyAmbient) { WriteAmbient(_ambientSkyColor, _ambientEquatorColor, _ambientGroundColor, _ambientIntensity); RenderSettings.ambientMode = _ambientMode; }
                 WriteBloom(_bloomThreshold, _bloomIntensity, _bloomScatter); RestoreBloomOverrideState();
@@ -363,6 +434,8 @@ namespace Hanok.Managers
                 SwapToDayObjects(useBlend);
                 if (useBlend) RenderSettings.skybox = _savedSkybox;
             }
+            CompleteAdditionalNightLightTransition(toNight);
+            if (!toNight) RestoreNightSurfaceMaterials();
         }
 
         void SwapToNightObjects(bool skipSkybox = false)
@@ -451,6 +524,286 @@ namespace Hanok.Managers
                 float targetIntensity = toNight ? state.nightIntensity : state.dayIntensity;
                 state.light.color = Color.Lerp(state.fadeFromColor, targetColor, k);
                 state.light.intensity = Mathf.Lerp(state.fadeFromIntensity, targetIntensity, k);
+            }
+        }
+
+        void PrepareNightSurfaceMaterials()
+        {
+            RestoreNightSurfaceMaterials();
+            if (!applyNightSurfaceMaterials || nightSurfaceMaterial == null) return;
+
+            System.Collections.Generic.List<Renderer> targets = ResolveNightSurfaceRenderers();
+            if (targets.Count == 0) return;
+
+            Color targetBaseColor = ReadMaterialColor(nightSurfaceMaterial, "_BaseColor", ReadMaterialColor(nightSurfaceMaterial, "_Color", Color.white));
+            Color targetEmissionColor = ReadMaterialColor(nightSurfaceMaterial, "_EmissionColor", targetBaseColor);
+
+            foreach (Renderer renderer in targets)
+            {
+                if (renderer == null) continue;
+
+                bool dayGameObjectActive = renderer.gameObject.activeSelf;
+                bool dayRendererEnabled = renderer.enabled;
+                bool revealFromOff = !dayGameObjectActive || !dayRendererEnabled;
+                if (!renderer.gameObject.activeSelf) renderer.gameObject.SetActive(true);
+                renderer.enabled = true;
+
+                Material[] dayMaterials = renderer.sharedMaterials;
+                Material[] runtimeMaterials = new Material[dayMaterials.Length];
+                Color[] dayBaseColors = new Color[dayMaterials.Length];
+                Color[] dayEmissionColors = new Color[dayMaterials.Length];
+                Color[] nightBaseColors = new Color[dayMaterials.Length];
+                Color[] nightEmissionColors = new Color[dayMaterials.Length];
+
+                for (int i = 0; i < dayMaterials.Length; i++)
+                {
+                    Material dayMaterial = dayMaterials[i];
+                    Material runtimeMaterial = dayMaterial != null
+                        ? new Material(dayMaterial)
+                        : new Material(nightSurfaceMaterial);
+                    runtimeMaterial.name = renderer.name + "_NightSurfaceRuntime";
+
+                    Color dayBaseColor = ReadMaterialColor(runtimeMaterial, "_BaseColor", ReadMaterialColor(runtimeMaterial, "_Color", Color.white));
+                    Color dayEmissionColor = ReadMaterialColor(runtimeMaterial, "_EmissionColor", Color.black);
+                    if (revealFromOff)
+                    {
+                        dayBaseColor.a = 0f;
+                        dayEmissionColor = Color.black;
+                    }
+
+                    dayBaseColors[i] = dayBaseColor;
+                    dayEmissionColors[i] = dayEmissionColor;
+                    nightBaseColors[i] = targetBaseColor;
+                    nightEmissionColors[i] = targetEmissionColor;
+                    runtimeMaterials[i] = runtimeMaterial;
+                }
+
+                renderer.materials = runtimeMaterials;
+                _nightSurfaceStates.Add(new NightSurfaceState
+                {
+                    renderer = renderer,
+                    dayGameObjectActive = dayGameObjectActive,
+                    dayRendererEnabled = dayRendererEnabled,
+                    daySharedMaterials = dayMaterials,
+                    runtimeMaterials = runtimeMaterials,
+                    dayBaseColors = dayBaseColors,
+                    dayEmissionColors = dayEmissionColors,
+                    nightBaseColors = nightBaseColors,
+                    nightEmissionColors = nightEmissionColors
+                });
+            }
+
+            ApplyNightSurfaceMaterials(0f, true);
+        }
+
+        System.Collections.Generic.List<Renderer> ResolveNightSurfaceRenderers()
+        {
+            System.Collections.Generic.List<Renderer> targets = new System.Collections.Generic.List<Renderer>();
+
+            if (nightSurfaceRenderers != null)
+            {
+                foreach (Renderer renderer in nightSurfaceRenderers)
+                {
+                    AddNightSurfaceRenderer(targets, renderer);
+                }
+            }
+
+            string[] names = (nightSurfaceObjectNames != null && nightSurfaceObjectNames.Length > 0)
+                ? nightSurfaceObjectNames
+                : DefaultNightSurfaceObjectNames();
+
+            Renderer[] renderers = Resources.FindObjectsOfTypeAll<Renderer>();
+            foreach (Renderer renderer in renderers)
+            {
+                if (renderer == null || !renderer.gameObject.scene.IsValid()) continue;
+                foreach (string objectName in names)
+                {
+                    if (string.IsNullOrEmpty(objectName)) continue;
+                    if (renderer.name != objectName) continue;
+
+                    AddNightSurfaceRenderer(targets, renderer);
+                    break;
+                }
+            }
+
+            return targets;
+        }
+
+        void AddNightSurfaceRenderer(System.Collections.Generic.List<Renderer> targets, Renderer renderer)
+        {
+            if (renderer == null || !renderer.gameObject.scene.IsValid()) return;
+            if (targets.Contains(renderer)) return;
+            targets.Add(renderer);
+        }
+
+        void ApplyNightSurfaceMaterials(float progress, bool toNight)
+        {
+            if (!applyNightSurfaceMaterials || _nightSurfaceStates.Count == 0) return;
+
+            float start = Mathf.Clamp01(nightSurfaceStartProgress);
+            float end = Mathf.Clamp01(nightSurfaceEndProgress);
+            if (end <= start) end = Mathf.Min(1f, start + 0.001f);
+
+            float localProgress = Mathf.InverseLerp(start, end, Mathf.Clamp01(progress));
+            float k = toNight ? localProgress : 1f - localProgress;
+
+            for (int i = 0; i < _nightSurfaceStates.Count; i++)
+            {
+                NightSurfaceState state = _nightSurfaceStates[i];
+                if (state.renderer == null || state.runtimeMaterials == null) continue;
+
+                for (int m = 0; m < state.runtimeMaterials.Length; m++)
+                {
+                    Material material = state.runtimeMaterials[m];
+                    if (material == null) continue;
+
+                    Color baseColor = Color.Lerp(state.dayBaseColors[m], state.nightBaseColors[m], k);
+                    Color emissionColor = Color.Lerp(state.dayEmissionColors[m], state.nightEmissionColors[m], k);
+                    WriteMaterialColor(material, "_BaseColor", baseColor);
+                    WriteMaterialColor(material, "_Color", baseColor);
+                    WriteMaterialColor(material, "_EmissionColor", emissionColor);
+                    if (emissionColor.maxColorComponent > 0.001f) material.EnableKeyword("_EMISSION");
+                }
+            }
+        }
+
+        void RestoreNightSurfaceMaterials()
+        {
+            if (_nightSurfaceStates.Count == 0) return;
+
+            for (int i = 0; i < _nightSurfaceStates.Count; i++)
+            {
+                NightSurfaceState state = _nightSurfaceStates[i];
+                if (state.renderer != null && state.daySharedMaterials != null)
+                {
+                    state.renderer.sharedMaterials = state.daySharedMaterials;
+                    state.renderer.enabled = state.dayRendererEnabled;
+                    state.renderer.gameObject.SetActive(state.dayGameObjectActive);
+                }
+
+                if (state.runtimeMaterials == null) continue;
+                foreach (Material material in state.runtimeMaterials)
+                {
+                    if (material == null) continue;
+                    if (Application.isPlaying) Destroy(material);
+                    else DestroyImmediate(material);
+                }
+            }
+
+            _nightSurfaceStates.Clear();
+        }
+
+        static Color ReadMaterialColor(Material material, string propertyName, Color fallback)
+        {
+            if (material != null && material.HasProperty(propertyName)) return material.GetColor(propertyName);
+            return fallback;
+        }
+
+        static void WriteMaterialColor(Material material, string propertyName, Color value)
+        {
+            if (material != null && material.HasProperty(propertyName)) material.SetColor(propertyName, value);
+        }
+
+        void PrepareAdditionalNightLights()
+        {
+            _additionalNightLightStates.Clear();
+            if (!fadeAdditionalNightLightRoot) return;
+
+            if (additionalNightLightRoot == null) additionalNightLightRoot = FindSceneGameObject(additionalNightLightRootName);
+            if (additionalNightLightRoot == null) return;
+
+            _additionalNightRootWasActive = additionalNightLightRoot.activeSelf;
+            Light[] lights = additionalNightLightRoot.GetComponentsInChildren<Light>(true);
+            foreach (Light light in lights)
+            {
+                if (light == null) continue;
+                _additionalNightLightStates.Add(new AdditionalNightLightState
+                {
+                    light = light,
+                    dayEnabled = light.enabled,
+                    dayIntensity = light.intensity,
+                    fadeFromIntensity = 0f,
+                    nightIntensity = light.intensity
+                });
+            }
+
+            additionalNightLightRoot.SetActive(true);
+            for (int i = 0; i < _additionalNightLightStates.Count; i++)
+            {
+                AdditionalNightLightState state = _additionalNightLightStates[i];
+                if (state.light == null) continue;
+                state.light.enabled = true;
+                state.light.intensity = 0f;
+            }
+        }
+
+        GameObject FindSceneGameObject(string objectName)
+        {
+            if (string.IsNullOrEmpty(objectName)) return null;
+
+            GameObject[] gameObjects = Resources.FindObjectsOfTypeAll<GameObject>();
+            foreach (GameObject go in gameObjects)
+            {
+                if (go == null || !go.scene.IsValid()) continue;
+                if (go.name == objectName) return go;
+            }
+
+            return null;
+        }
+
+        void CaptureAdditionalNightLightFadeStarts()
+        {
+            for (int i = 0; i < _additionalNightLightStates.Count; i++)
+            {
+                AdditionalNightLightState state = _additionalNightLightStates[i];
+                if (state.light != null) state.fadeFromIntensity = state.light.intensity;
+                _additionalNightLightStates[i] = state;
+            }
+        }
+
+        void ApplyAdditionalNightLights(float progress, bool toNight)
+        {
+            if (!fadeAdditionalNightLightRoot || additionalNightLightRoot == null || _additionalNightLightStates.Count == 0) return;
+
+            if (!additionalNightLightRoot.activeSelf) additionalNightLightRoot.SetActive(true);
+            float k = Mathf.Clamp01(progress);
+
+            for (int i = 0; i < _additionalNightLightStates.Count; i++)
+            {
+                AdditionalNightLightState state = _additionalNightLightStates[i];
+                if (state.light == null) continue;
+
+                if (toNight) state.light.enabled = true;
+                float targetIntensity = toNight ? state.nightIntensity : 0f;
+                state.light.intensity = Mathf.Lerp(state.fadeFromIntensity, targetIntensity, k);
+            }
+        }
+
+        void CompleteAdditionalNightLightTransition(bool toNight)
+        {
+            if (!fadeAdditionalNightLightRoot || additionalNightLightRoot == null || _additionalNightLightStates.Count == 0) return;
+
+            if (toNight)
+            {
+                additionalNightLightRoot.SetActive(true);
+                for (int i = 0; i < _additionalNightLightStates.Count; i++)
+                {
+                    AdditionalNightLightState state = _additionalNightLightStates[i];
+                    if (state.light == null) continue;
+                    state.light.enabled = true;
+                    state.light.intensity = state.nightIntensity;
+                }
+                return;
+            }
+
+            additionalNightLightRoot.SetActive(_additionalNightRootWasActive);
+            for (int i = 0; i < _additionalNightLightStates.Count; i++)
+            {
+                AdditionalNightLightState state = _additionalNightLightStates[i];
+                if (state.light == null) continue;
+
+                state.light.enabled = _additionalNightRootWasActive ? state.dayEnabled : true;
+                state.light.intensity = _additionalNightRootWasActive ? state.dayIntensity : state.nightIntensity;
             }
         }
 

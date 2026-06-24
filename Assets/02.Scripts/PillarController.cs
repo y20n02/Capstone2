@@ -325,7 +325,6 @@ public class PillarController : MonoBehaviour
             PlayHammerFeedback(hand);
             float now = Time.time;
             _hammerHits.Add(now);
-            _hammerHits.RemoveAll(t => now - t > hammerTimeWindow);
             if (logTransitions) Debug.Log($"[PillarController] 망치 {_hammerHits.Count}/{hammerHitCount}");
             if (_hammerHits.Count >= hammerHitCount)
             {

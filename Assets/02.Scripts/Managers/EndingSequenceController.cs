@@ -18,6 +18,8 @@ namespace Hanok.Managers
     [DisallowMultipleComponent]
     public class EndingSequenceController : MonoBehaviour
     {
+        public static event System.Action OnEndingVideoStarted;
+
         [Header("트리거")]
         [Tooltip("차경 연출 컨트롤러. 비우면 자동검색.")]
         public BorrowedSceneryController scenery;
@@ -65,6 +67,12 @@ namespace Hanok.Managers
         [Tooltip("사인 완료 후 복귀 시작까지 여운(초).")]
         public float afterSignHold = 1.2f;
 
+        [Header("Ending BGM")]
+        [Tooltip("Scene BGM fader to fade out when the signing finishes. If empty, it is found automatically.")]
+        public SceneBGMFader endingBgm;
+        public bool fadeOutBgmOnSignFinished = true;
+        public float signFinishedBgmFadeOut = 3f;
+
         bool _ran;
         RenderTexture _rt;
         Coroutine _signGuideRoutine;
@@ -85,6 +93,7 @@ namespace Hanok.Managers
             if (returnHelper == null) returnHelper = FindObjectOfType<ReturnToStartAfterScenery>(true);
             if (returnHelper != null) returnHelper.autoReturnOnComplete = false; // 복귀는 이 시퀀스가 책임짐
 
+            if (endingBgm == null) endingBgm = FindObjectOfType<SceneBGMFader>(true);
             ResolveSignGuide();
             if (signLayer != null) signLayer.SetActive(false);
             if (signSurface != null) signSurface.SetActive(false);
@@ -164,7 +173,16 @@ namespace Hanok.Managers
         void OnSignFinished()
         {
             HideSignGuide();
+            FadeOutEndingBgm();
             StartCoroutine(AfterSign());
+        }
+
+        void FadeOutEndingBgm()
+        {
+            if (!fadeOutBgmOnSignFinished) return;
+            if (endingBgm == null) endingBgm = FindObjectOfType<SceneBGMFader>(true);
+            if (endingBgm != null)
+                endingBgm.FadeOutAndStop(signFinishedBgmFadeOut);
         }
 
         IEnumerator AfterSign()
@@ -245,6 +263,8 @@ namespace Hanok.Managers
             }
 
             vp.Play();
+            OnEndingVideoStarted?.Invoke();
+
             double clipLength = vp.clip != null ? vp.clip.length : 0d;
             while (!ended)
             {

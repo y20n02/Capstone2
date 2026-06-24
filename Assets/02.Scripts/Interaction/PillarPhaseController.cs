@@ -454,7 +454,6 @@ public class PillarPhaseController : MonoBehaviour
         _nextHammerTime = Time.time + hammerCooldown;
         PlayHammerFeedback(hand);
         _hammerHits.Add(Time.time);
-        _hammerHits.RemoveAll(t => Time.time - t > hammerTimeWindow);
         Debug.Log($"[PillarPhase] 망치 {_hammerHits.Count}/{hammerHitCount}");
         if (_hammerHits.Count >= hammerHitCount)
         {
