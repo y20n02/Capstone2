@@ -1,7 +1,9 @@
 # ITDA
 
-Leap Motion으로 손을 인식해서, 관람자가 한옥 한 채를 처음부터 끝까지 직접 지어 보는 인터랙티브 전시 작품입니다.
-2026 캡스톤 졸업전시를 위해 Unity로 만들었습니다.
+중앙대학교 예술공학부 2026 캡스톤 졸업전시 출품작입니다.
+
+Leap Motion으로 손을 인식해서, 관람자가 한옥 한 채를 처음부터 끝까지 직접 지어 보는 인터랙티브 작품입니다.
+Unity로 만들었고, 테크팀 2명과 아트팀 3명이 함께 작업했습니다.
 
 ![Unity](https://img.shields.io/badge/Unity-6000.2.6f2-000000?logo=unity&logoColor=white)
 ![URP](https://img.shields.io/badge/URP-17.2-4A90E2)
@@ -11,11 +13,11 @@ Leap Motion으로 손을 인식해서, 관람자가 한옥 한 채를 처음부�
 <table>
   <tr>
     <td width="50%"><img src="Assets/Screenshots/preview_interaction.png" alt="목재 선택 화면"/></td>
-    <td width="50%"><img src="Assets/Screenshots/borrowed_intro.png" alt="차경 화면"/></td>
+    <td width="50%"><img src="docs/images/borrowed_scenery_seasons.jpg" alt="차경 화면"/></td>
   </tr>
   <tr>
     <td align="center">목재 선택 화면</td>
-    <td align="center">차경 화면</td>
+    <td align="center">차경 화면 (봄, 여름, 가을, 겨울 그림)</td>
   </tr>
 </table>
 
@@ -40,6 +42,7 @@ Leap Motion으로 손을 인식해서, 관람자가 한옥 한 채를 처음부�
 
 | 항목 | 내용 |
 |---|---|
+| 전시 | 중앙대학교 예술공학부 2026 캡스톤 졸업전시 |
 | 입력 장치 | Leap Motion (Ultraleap) 손 인식 |
 | 손동작 | 집기(핀치), 망치질, 양손 들기, 박수, 좌우로 쓸기, 붓질 |
 | 추가 장치 | ESP32로 제어하는 선풍기 (차경 단계에서 바람을 보냄) |
